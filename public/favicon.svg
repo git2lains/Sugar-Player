@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
   <defs>
     <linearGradient id="sugarGrad" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#ff6b9d"/>
-      <stop offset="50%" stop-color="#8b5cf6"/>
-      <stop offset="100%" stop-color="#38bdf8"/>
+      <stop offset="0%" stop-color="#8c9fae"/>
+      <stop offset="50%" stop-color="#68798a"/>
+      <stop offset="100%" stop-color="#8ea19d"/>
     </linearGradient>
     <linearGradient id="glassShine" x1="20" y1="16" x2="90" y2="96" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#ffffff" stop-opacity="0.55"/>

@@ -226,7 +226,7 @@ function toggleDesktopLyrics() {
   color: #fff;
   font-size: 16px;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(168, 85, 247, 0.36);
+  box-shadow: 0 4px 14px var(--accent-shadow);
 }
 
 .unlock-pill {

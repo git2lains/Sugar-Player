@@ -11,7 +11,7 @@ function createMainWindow() {
     minWidth: 820,
     minHeight: 600,
     title: 'Sugar Player',
-    backgroundColor: '#0b0d17',
+    backgroundColor: '#101216',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -82,12 +82,12 @@ function createDesktopLyricWindow() {
           const cfg = payload.config || {};
           main.textContent = payload.lyric || 'Sugar Player';
           trans.textContent = payload.translation || '';
-          main.style.color = cfg.highlightColor || '#ff7eb6';
+          main.style.color = cfg.highlightColor || '#b8cad8';
           main.style.fontSize = (cfg.fontSize || 22) + 'px';
-          trans.style.color = cfg.textColor || '#e2e8f0';
+          trans.style.color = cfg.textColor || '#dde2e8';
           box.style.webkitAppRegion = cfg.locked ? 'no-drag' : 'drag';
           if (cfg.solidBackground) {
-            box.style.background = cfg.backgroundColor || '#1e1b4b';
+            box.style.background = cfg.backgroundColor || '#1e242c';
             box.style.opacity = String(cfg.backgroundOpacity ?? 0.8);
           } else {
             box.style.background = 'rgba(15, 23, 42, ' + ((cfg.backgroundOpacity ?? 0.7) * 0.45) + ')';

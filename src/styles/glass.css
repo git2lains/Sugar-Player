@@ -32,9 +32,9 @@ body,
 .sugar-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(88px);
-  opacity: 0.9;
-  animation: orbFloat 18s ease-in-out infinite alternate;
+  filter: blur(110px);
+  opacity: 0.75;
+  animation: orbFloat 22s ease-in-out infinite alternate;
 }
 
 .sugar-orb--1 {
@@ -74,8 +74,8 @@ body,
 
 .glass-panel {
   background: var(--glass-bg);
-  backdrop-filter: blur(22px) saturate(175%);
-  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  backdrop-filter: blur(22px) saturate(120%);
+  -webkit-backdrop-filter: blur(22px) saturate(120%);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   border-radius: 20px;
@@ -83,8 +83,8 @@ body,
 
 .glass-panel-elevated {
   background: var(--glass-bg-elevated);
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  backdrop-filter: blur(28px) saturate(125%);
+  -webkit-backdrop-filter: blur(28px) saturate(125%);
   border: 1px solid var(--glass-border-strong);
   box-shadow: var(--glass-shadow);
   border-radius: 22px;
@@ -121,17 +121,17 @@ body,
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   color: #ffffff;
   border-color: transparent;
-  box-shadow: 0 8px 22px rgba(168, 85, 247, 0.34);
+  box-shadow: 0 6px 16px var(--accent-shadow);
 }
 
 .glass-btn--primary:hover {
-  filter: brightness(1.08);
+  filter: brightness(1.06);
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
 }
 
 .glass-btn--danger {
   color: var(--danger);
-  border-color: rgba(251, 113, 133, 0.3);
+  border-color: rgba(207, 127, 136, 0.28);
 }
 
 .glass-input {
@@ -165,25 +165,25 @@ body,
 }
 
 .glass-badge--opus {
-  background: rgba(168, 85, 247, 0.2);
-  color: #d8b4fe;
-  border-color: rgba(168, 85, 247, 0.45);
+  background: rgba(138, 130, 152, 0.16);
+  color: #c7c1d4;
+  border-color: rgba(138, 130, 152, 0.32);
 }
 
 [data-theme='light'] .glass-badge--opus {
-  color: #6d28d9;
+  color: #5c546b;
 }
 
 .glass-badge--flac,
 .glass-badge--wav {
-  background: rgba(56, 189, 248, 0.18);
-  color: #38bdf8;
-  border-color: rgba(56, 189, 248, 0.4);
+  background: rgba(116, 144, 160, 0.16);
+  color: #a9c2d1;
+  border-color: rgba(116, 144, 160, 0.32);
 }
 
 [data-theme='light'] .glass-badge--flac,
 [data-theme='light'] .glass-badge--wav {
-  color: #0284c7;
+  color: #466375;
 }
 
 /* Custom subtle scrollbars */

@@ -8,10 +8,10 @@ const DEFAULT_DESKTOP_LYRIC: DesktopLyricConfig = {
   enabled: false,
   locked: false,
   solidBackground: false,
-  backgroundColor: '#1e1b4b',
+  backgroundColor: '#1e242c',
   backgroundOpacity: 0.72,
-  textColor: '#e2e8f0',
-  highlightColor: '#ff7eb6',
+  textColor: '#dde2e8',
+  highlightColor: '#b8cad8',
   fontSize: 20,
   x: 120,
   y: 72
