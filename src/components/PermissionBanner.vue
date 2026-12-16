@@ -1,0 +1,95 @@
+<template>
+  <div v-if="showBanner" class="perm-banner glass-panel-elevated">
+    <div class="perm-info">
+      <div class="perm-title">
+        {{ isMobile ? t.permissions.mobileTitle : t.permissions.webRestoreTitle }}
+      </div>
+      <div class="perm-desc">
+        {{ isMobile ? t.permissions.mobileDesc : t.permissions.webRestoreDesc }}
+      </div>
+    </div>
+    <button class="glass-btn glass-btn--primary" @click="handleGrantOrRestore">
+      {{ isMobile ? t.permissions.grantBtn : t.permissions.restoreBtn }}
+    </button>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import { useI18n } from '@/i18n';
+import { usePlayerStore } from '@/stores/playerStore';
+import {
+  checkPlatformPermissions,
+  getLastDirectoryHandle,
+  requestPlatformPermissions,
+  type PermissionStateInfo
+} from '@/services/permissions';
+import { scanFromSavedDirectoryHandle, scanNativeMobileLibrary } from '@/services/folderScanner';
+
+const { t } = useI18n();
+const player = usePlayerStore();
+const permInfo = ref<PermissionStateInfo | null>(null);
+
+const isMobile = computed(() => permInfo.value?.platform === 'android' || permInfo.value?.platform === 'ios');
+
+const showBanner = computed(() => {
+  if (!permInfo.value) return false;
+  if (isMobile.value && !permInfo.value.granted) return true;
+  if (permInfo.value.canRestoreWebHandle && !permInfo.value.granted) return true;
+  return false;
+});
+
+onMounted(async () => {
+  permInfo.value = await checkPlatformPermissions();
+});
+
+async function handleGrantOrRestore() {
+  const ok = await requestPlatformPermissions();
+  if (!ok) return;
+
+  if (permInfo.value?.platform === 'android') {
+    const res = await scanNativeMobileLibrary();
+    if (res.tracks.length > 0) {
+      await player.mergeImportedTracks(res.tracks);
+    }
+  } else if (permInfo.value?.canRestoreWebHandle) {
+    const handle = await getLastDirectoryHandle();
+    if (handle) {
+      const res = await scanFromSavedDirectoryHandle(handle);
+      await player.mergeImportedTracks(res.tracks);
+    }
+  }
+
+  permInfo.value = await checkPlatformPermissions();
+  player.showToast(t.value.permissions.granted);
+}
+</script>
+
+<style scoped>
+.perm-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 18px;
+  margin-bottom: 14px;
+}
+
+.perm-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+
+.perm-desc {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 640px) {
+  .perm-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+</style>

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+.wrangler/
+.env
+.env.*
+coverage/
+release/
+electron-dist/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+ios/App/Pods/
+ios/App/build/

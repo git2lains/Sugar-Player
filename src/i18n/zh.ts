@@ -1,0 +1,188 @@
+const zh = {
+  appName: 'Sugar Player',
+  appSubtitle: '跨端毛玻璃无损音乐播放器',
+  nav: {
+    library: '音乐列表',
+    artists: '歌手分类',
+    playlists: '自定义歌单',
+    equalizer: '均衡器',
+    settings: '设置与关于'
+  },
+  topBar: {
+    searchPlaceholder: '模糊搜索歌曲、歌手、专辑、文件名...',
+    importFolder: '选择本地文件夹',
+    importFiles: '添加本地音频文件',
+    lightMode: '亮色模式',
+    darkMode: '暗色模式',
+    switchLang: 'EN'
+  },
+  permissions: {
+    mobileTitle: '需要本地媒体读取权限',
+    mobileDesc: '为了扫描设备上的无损音乐（FLAC、OPUS、WAV、M4A、MP3）及通知栏歌词控制，请授予读取音频与通知权限。',
+    grantBtn: '立即授权',
+    webRestoreTitle: '恢复历史音乐文件夹访问权限',
+    webRestoreDesc: '检测到上次导入的本地文件夹，由于浏览器安全限制，点击恢复即可重新读取音频文件。',
+    restoreBtn: '恢复授权',
+    granted: '权限已就绪'
+  },
+  library: {
+    title: '本地音乐库',
+    countSuffix: '首曲目',
+    emptyTitle: '音乐库还是空的',
+    emptyDesc: '点击右上角“选择本地文件夹”导入您的 FLAC / OPUS / WAV / M4A / MP3 音乐收藏，支持自动关联同目录 .lrc 歌词与封面图片。',
+    playAll: '播放全部',
+    shuffleAll: '无偏随机播放',
+    clearLibrary: '清空列表',
+    addToPlaylist: '加入歌单',
+    setCustomCover: '自定义封面',
+    setCustomLyric: '自定义歌词',
+    removeTrack: '移除',
+    formatAll: '全部格式',
+    noSearchMatch: '没有找到匹配的歌曲，换个关键字试试？',
+    colTitle: '歌曲',
+    colArtist: '歌手（文件名识别）',
+    colFormat: '格式',
+    colDuration: '时长',
+    colActions: '操作'
+  },
+  artists: {
+    title: '歌手分类',
+    subtitle: '基于文件名自动识别歌手并已缓存至本地设备',
+    tracksCount: '首歌曲',
+    backToAll: '返回全部歌手',
+    empty: '暂无缓存的歌手信息，导入音乐后将自动识别归类。'
+  },
+  playlists: {
+    title: '自定义歌单',
+    createNew: '新建歌单',
+    namePlaceholder: '输入歌单名称...',
+    createBtn: '创建',
+    deletePlaylist: '删除歌单',
+    renamePlaylist: '重命名',
+    emptyPlaylists: '还没有自定义歌单，创建一个来整理您喜爱的曲目吧。',
+    emptyTracks: '歌单中暂无歌曲，可在音乐列表中点击“+”添加。',
+    selectPlaylistModal: '添加到自定义歌单',
+    addedToast: '已添加到歌单'
+  },
+  player: {
+    noTrack: '未在播放',
+    selectHint: '选择一首音乐开始聆听',
+    modes: {
+      list_loop: '列表循环',
+      no_loop: '播完停止（不循环）',
+      random: '随机播放（无偏差采样）',
+      single_loop: '单曲循环'
+    },
+    queueTitle: '当前播放列表',
+    clearQueue: '清空队列',
+    nowPlaying: '正在播放',
+    desktopLyrics: '桌面/通知栏歌词',
+    unlockLyrics: '解锁歌词位置',
+    lockLyrics: '锁定歌词位置',
+    translateLyrics: '翻译歌词',
+    translating: '翻译中...',
+    translated: '已翻译并缓存',
+    editCustomLyric: '粘贴/上传自定义歌词',
+    uploadCustomCover: '上传自定义封面',
+    lyricPriorityHint: '歌词优先级：自定义 > 本地LRC > 元数据 > 在线缓存 > 网易云匹配',
+    coverPriorityHint: '封面优先级：自定义 > 本地图片 > 元数据 > 在线缓存 > 在线匹配',
+    sources: {
+      custom: '自定义',
+      local: '本地文件',
+      metadata: '音频元数据',
+      cached_online: '本地缓存(在线)',
+      online: '在线匹配',
+      none: '暂无'
+    },
+    noLyrics: '暂无匹配歌词，可尝试点击翻译/联网匹配或上传自定义 LRC'
+  },
+  equalizer: {
+    title: '24段专业均衡器与声场',
+    masterSwitch: '启用均衡器',
+    enabledDesc: '24段 IIR 均衡与声场引擎已激活',
+    disabledDesc: '已旁路直通（原声输出）',
+    presetsTitle: '音效预设',
+    presets: {
+      flat: '默认平坦',
+      pop: '流行',
+      classical: '古典',
+      jazz: '爵士',
+      rock: '摇滚',
+      country: '乡村',
+      dance: '舞曲',
+      ballad: '慢歌',
+      vocal: '人声',
+      blues: '蓝调',
+      electronic: '电子乐'
+    },
+    controlsTitle: '高级音频调节',
+    preamp: '前级增益',
+    bass: '低音增强',
+    mid: '中音表现',
+    treble: '高音通透',
+    surround: '环绕强度',
+    balance: '声道平衡',
+    balanceLeft: '左',
+    balanceCenter: '中',
+    balanceRight: '右',
+    resetAll: '恢复默认'
+  },
+  desktopLyric: {
+    title: '桌面歌词 / 通知栏歌词设置',
+    enable: '显示悬浮/桌面歌词',
+    lock: '锁定歌词位置（防误触）',
+    solidBg: '启用纯色背景',
+    bgColor: '背景颜色',
+    opacity: '背景透明度',
+    textColor: '歌词文字颜色',
+    highlightColor: '高亮歌词颜色',
+    fontSize: '字体大小',
+    resetPos: '重置悬浮位置',
+    dragHint: '拖拽移动位置 · 右上角可快速锁定',
+    lockedToast: '桌面歌词已锁定位置（可在底部栏或设置中解锁）'
+  },
+  opusModal: {
+    title: '检测到 Opus 音频格式（iOS 兼容提示）',
+    desc: '在 iOS / Safari 原生音频栈下直接播放 .opus 无损/高音质封装需要 FFmpeg WASM 解码引擎驱动。是否立即下载并缓存 FFmpeg 解码组件（约 25MB，仅首次需要）？',
+    downloadBtn: '下载并启用 FFmpeg Opus 驱动',
+    downloading: '正在下载并初始化 FFmpeg 解码核心...',
+    cancelBtn: '暂不下载',
+    readyToast: 'FFmpeg Opus 解码驱动已就绪并缓存至本地！'
+  },
+  settings: {
+    title: '设置与关于',
+    appearanceTitle: '外观与语言',
+    themeLabel: '界面主题',
+    languageLabel: '界面语言',
+    apiTitle: '在线歌词与封面服务',
+    apiDesc: '默认通过 Cloudflare Pages Function (/api/netease) 代理网易云音乐接口，也可自定义兼容接口地址。',
+    apiPlaceholder: '例如：/api/netease 或自定义代理地址',
+    compatTitle: '跨端音频与 iOS Opus 驱动',
+    simulateIosLabel: '模拟 iOS Opus 检测提示（用于桌面/Web测试验证）',
+    ffmpegStatus: 'FFmpeg Opus WASM 驱动状态',
+    ffmpegInstalled: '已缓存至本地设备',
+    ffmpegNotInstalled: '未下载（按需下载）',
+    downloadFfmpegNow: '立即下载/预热 FFmpeg 组件',
+    cacheTitle: '本地缓存管理',
+    cacheDesc: '包含歌手分类缓存、在线歌词与翻译缓存、在线封面缓存、自定义歌词/封面及 FFmpeg 核心。',
+    clearOnlineCache: '清理在线歌词/封面缓存',
+    cacheCleared: '缓存已清理',
+    aboutTitle: '关于 Sugar Player',
+    aboutDesc: '一款基于 Vue 3 + TypeScript + Capacitor 构建的跨端毛玻璃无损音乐播放器，支持 Windows、macOS、Linux、Android、iOS 与 Cloudflare Pages 直接部署。',
+    authorSiteLabel: '作者个人网站',
+    licenseLabel: '开源协议',
+    licenseValue: 'GNU General Public License v3.0 (GPL-3.0)',
+    versionLabel: '当前版本'
+  },
+  common: {
+    save: '保存',
+    cancel: '取消',
+    confirm: '确认',
+    close: '关闭',
+    customLyricPlaceholder: '请在此粘贴 LRC 歌词内容（支持 [00:12.34] 时间轴或纯文本）...',
+    uploadLrcFile: '或选择本地 .lrc/.txt 文件（自动兼容 ANSI/UTF-8）'
+  }
+};
+
+export default zh;
+export type TranslationSchema = typeof zh;

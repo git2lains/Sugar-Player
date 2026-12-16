@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="sugarGrad" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff6b9d"/>
+      <stop offset="50%" stop-color="#8b5cf6"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="glassShine" x1="20" y1="16" x2="90" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.08"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="30" fill="url(#sugarGrad)"/>
+  <rect x="14" y="14" width="100" height="100" rx="26" fill="url(#glassShine)" stroke="#ffffff" stroke-opacity="0.45" stroke-width="2"/>
+  <path d="M52 84V43.5c0-2.5 1.7-4.7 4.1-5.3l27-7c3.5-.9 6.9 1.7 6.9 5.3V74" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="42" cy="85" r="12" fill="#ffffff"/>
+  <circle cx="80" cy="75" r="12" fill="#ffffff"/>
+</svg>

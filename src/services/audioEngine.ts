@@ -1,0 +1,323 @@
+import { Capacitor } from '@capacitor/core';
+import type { DesktopLyricConfig, Track } from '@/types/music';
+import { EqualizerAudioEngine } from './equalizerEngine';
+import { getSessionAudioFile } from './storage';
+import { isFfmpegCoreCached, shouldPromptIosOpusFfmpeg, transcodeOpusToWavBlob } from './ffmpegOpusService';
+import SugarNativeAudio from '@/native/sugarNativeAudio';
+
+export interface AudioEngineCallbacks {
+  onTimeUpdate: (currentTime: number, duration: number) => void;
+  onEnded: () => void;
+  onPlayStateChange: (isPlaying: boolean) => void;
+  onNext: () => void;
+  onPrev: () => void;
+  onOpusNeedsFfmpeg: (track: Track) => void;
+  onError: (message: string) => void;
+}
+
+class SugarAudioEngine {
+  private audio: HTMLAudioElement | null = null;
+  private eq = new EqualizerAudioEngine();
+  private currentBlobUrl: string | null = null;
+  private callbacks: AudioEngineCallbacks | null = null;
+  private currentTrack: Track | null = null;
+  private currentCoverUrl = '';
+  private currentCoverBase64 = '';
+  private currentLyricText = '';
+
+  public init(callbacks: AudioEngineCallbacks): void {
+    this.callbacks = callbacks;
+    if (typeof window === 'undefined') return;
+    if (!this.audio) {
+      this.audio = new Audio();
+      this.audio.crossOrigin = 'anonymous';
+      this.audio.preload = 'metadata';
+
+      this.audio.addEventListener('timeupdate', () => {
+        if (!this.audio) return;
+        this.callbacks?.onTimeUpdate(this.audio.currentTime || 0, this.audio.duration || 0);
+      });
+
+      this.audio.addEventListener('loadedmetadata', () => {
+        if (!this.audio) return;
+        this.callbacks?.onTimeUpdate(this.audio.currentTime || 0, this.audio.duration || 0);
+        this.syncMediaSessionState(true);
+      });
+
+      this.audio.addEventListener('ended', () => {
+        this.callbacks?.onPlayStateChange(false);
+        this.callbacks?.onEnded();
+      });
+
+      this.audio.addEventListener('play', () => {
+        this.callbacks?.onPlayStateChange(true);
+        this.syncMediaSessionState(true);
+      });
+
+      this.audio.addEventListener('pause', () => {
+        this.callbacks?.onPlayStateChange(false);
+        this.syncMediaSessionState(false);
+      });
+
+      this.audio.addEventListener('error', () => {
+        this.callbacks?.onError('Audio playback error');
+      });
+
+      this.setupWebMediaSession();
+      this.setupNativeRemoteListener();
+    }
+  }
+
+  public getEqualizer(): EqualizerAudioEngine {
+    return this.eq;
+  }
+
+  public async loadAndPlay(track: Track, simulateIosOpus: boolean): Promise<boolean> {
+    if (!this.audio) return false;
+    this.currentTrack = track;
+    this.currentCoverBase64 = '';
+
+    // Check iOS Opus FFmpeg requirement
+    if (track.format === 'opus' && shouldPromptIosOpusFfmpeg(simulateIosOpus)) {
+      const cached = await isFfmpegCoreCached();
+      if (!cached) {
+        this.callbacks?.onOpusNeedsFfmpeg(track);
+        return false;
+      }
+    }
+
+    let sourceUrl = '';
+    const sessionFile = getSessionAudioFile(track.id);
+
+    if (sessionFile) {
+      let playableBlob: Blob = sessionFile;
+      if (track.format === 'opus' && shouldPromptIosOpusFfmpeg(simulateIosOpus)) {
+        try {
+          playableBlob = await transcodeOpusToWavBlob(sessionFile);
+        } catch {
+          this.callbacks?.onOpusNeedsFfmpeg(track);
+          return false;
+        }
+      }
+      if (this.currentBlobUrl) {
+        URL.revokeObjectURL(this.currentBlobUrl);
+      }
+      this.currentBlobUrl = URL.createObjectURL(playableBlob);
+      sourceUrl = this.currentBlobUrl;
+    } else if (track.nativeUri) {
+      sourceUrl = Capacitor.convertFileSrc(track.nativeUri);
+    } else {
+      this.callbacks?.onError('Local file handle expired; please re-authorize folder access.');
+      return false;
+    }
+
+    this.eq.initAndConnect(this.audio);
+    await this.eq.resumeContext();
+
+    this.audio.src = sourceUrl;
+    this.audio.load();
+    await this.audio.play();
+    this.syncMediaSessionMetadata();
+    return true;
+  }
+
+  public async play(): Promise<void> {
+    if (!this.audio) return;
+    this.eq.initAndConnect(this.audio);
+    await this.eq.resumeContext();
+    await this.audio.play();
+  }
+
+  public pause(): void {
+    this.audio?.pause();
+  }
+
+  public seek(seconds: number): void {
+    if (!this.audio || !Number.isFinite(seconds)) return;
+    this.audio.currentTime = Math.max(0, Math.min(seconds, this.audio.duration || seconds));
+    this.syncMediaSessionState(!this.audio.paused);
+  }
+
+  public setVolume(vol: number): void {
+    if (!this.audio) return;
+    this.audio.volume = Math.max(0, Math.min(1, vol));
+  }
+
+  public updateCoverForSystemMedia(coverUrl: string): void {
+    this.currentCoverUrl = coverUrl;
+    this.currentCoverBase64 = '';
+    this.syncMediaSessionMetadata();
+
+    if (!coverUrl || Capacitor.getPlatform() === 'web') return;
+    void this.blobUrlToBase64(coverUrl).then((b64) => {
+      if (this.currentCoverUrl === coverUrl && b64) {
+        this.currentCoverBase64 = b64;
+        this.syncMediaSessionState(!(this.audio?.paused ?? true));
+      }
+    });
+  }
+
+  private async blobUrlToBase64(url: string): Promise<string> {
+    try {
+      const res = await fetch(url);
+      const blob = await res.blob();
+      return await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+          const commaIdx = dataUrl.indexOf(',');
+          resolve(commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '');
+        };
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return '';
+    }
+  }
+
+  public async updateSystemLyric(
+    lyric: string,
+    translation: string | undefined,
+    config: DesktopLyricConfig
+  ): Promise<void> {
+    this.currentLyricText = lyric;
+    // Sync to Electron desktop lyric floating window
+    const electronBridge = (window as unknown as {
+      sugarElectron?: {
+        updateDesktopLyric?: (payload: unknown) => void;
+      };
+    }).sugarElectron;
+
+    if (electronBridge?.updateDesktopLyric) {
+      electronBridge.updateDesktopLyric({
+        lyric,
+        translation,
+        config
+      });
+    }
+
+    // Sync to Capacitor Android/iOS native notification bar / lock screen
+    try {
+      await SugarNativeAudio.updateNotificationLyric({
+        lyric,
+        translation,
+        enabled: config.enabled,
+        solidBackground: config.solidBackground,
+        backgroundColor: config.backgroundColor,
+        backgroundOpacity: config.backgroundOpacity,
+        textColor: config.textColor
+      });
+    } catch {
+      // Ignore on web
+    }
+  }
+
+  private setupWebMediaSession(): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const trySet = (action: MediaSessionAction, handler: MediaSessionActionHandler) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {
+        // Unsupported action on current browser
+      }
+    };
+
+    trySet('play', () => {
+      void this.play();
+    });
+    trySet('pause', () => {
+      this.pause();
+    });
+    trySet('previoustrack', () => {
+      this.callbacks?.onPrev();
+    });
+    trySet('nexttrack', () => {
+      this.callbacks?.onNext();
+    });
+    trySet('seekto', (details) => {
+      if (details.seekTime !== undefined) {
+        this.seek(details.seekTime);
+      }
+    });
+  }
+
+  private setupNativeRemoteListener(): void {
+    SugarNativeAudio.addListener('mediaCommand', (data) => {
+      if (data.action === 'play') void this.play();
+      else if (data.action === 'pause') this.pause();
+      else if (data.action === 'toggle') {
+        if (this.audio?.paused) void this.play();
+        else this.pause();
+      } else if (data.action === 'next') this.callbacks?.onNext();
+      else if (data.action === 'previous') this.callbacks?.onPrev();
+      else if (data.action === 'seek' && data.position !== undefined) this.seek(data.position);
+    }).catch(() => {});
+
+    // Electron global media key bridge
+    const electronBridge = (window as unknown as {
+      sugarElectron?: {
+        onMediaKey?: (cb: (cmd: string) => void) => void;
+      };
+    }).sugarElectron;
+    electronBridge?.onMediaKey?.((cmd) => {
+      if (cmd === 'toggle') {
+        if (this.audio?.paused) void this.play();
+        else this.pause();
+      } else if (cmd === 'next') this.callbacks?.onNext();
+      else if (cmd === 'previous') this.callbacks?.onPrev();
+    });
+  }
+
+  private syncMediaSessionMetadata(): void {
+    if (!this.currentTrack) return;
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      const artwork: MediaImage[] = this.currentCoverUrl
+        ? [{ src: this.currentCoverUrl, sizes: '512x512', type: 'image/png' }]
+        : [];
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: this.currentTrack.title,
+        artist: this.currentTrack.artist,
+        album: this.currentTrack.album,
+        artwork
+      });
+    }
+    this.syncMediaSessionState(!(this.audio?.paused ?? true));
+  }
+
+  private syncMediaSessionState(isPlaying: boolean): void {
+    if (!this.currentTrack) return;
+    const duration = this.audio?.duration || this.currentTrack.duration || 0;
+    const position = this.audio?.currentTime || 0;
+
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+      if (typeof navigator.mediaSession.setPositionState === 'function' && duration > 0) {
+        try {
+          navigator.mediaSession.setPositionState({
+            duration,
+            playbackRate: 1,
+            position: Math.min(position, duration)
+          });
+        } catch {
+          // Ignore invalid state
+        }
+      }
+    }
+
+    // Push to native Android/iOS foreground service / lock screen
+    void SugarNativeAudio.updatePlaybackState({
+      title: this.currentTrack.title,
+      artist: this.currentTrack.artist,
+      album: this.currentTrack.album,
+      isPlaying,
+      duration,
+      position,
+      coverBase64: this.currentCoverBase64 || undefined,
+      currentLyric: this.currentLyricText
+    }).catch(() => {});
+  }
+}
+
+export const audioEngine = new SugarAudioEngine();

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Sugar Player</string>
+    <string name="title_activity_main">Sugar Player</string>
+    <string name="package_name">com.sugarplayer.app</string>
+    <string name="custom_url_scheme">com.sugarplayer.app</string>
+</resources>

@@ -1,0 +1,431 @@
+import { defineStore } from 'pinia';
+import type {
+  ArtistCacheEntry,
+  CoverResult,
+  LyricsResult,
+  PlayMode,
+  Playlist,
+  Track
+} from '@/types/music';
+import { buildArtistCacheEntries } from '@/utils/artistParser';
+import { fuzzySearchTracks } from '@/utils/fuzzySearch';
+import { findActiveLyricIndex } from '@/utils/lrcParser';
+import { unbiasedShuffle } from '@/utils/shuffle';
+import { audioEngine } from '@/services/audioEngine';
+import { resolveCoverForTrack, saveCustomCover } from '@/services/coverService';
+import {
+  resolveLyricsForTrack,
+  saveCustomLyrics,
+  translateAndCacheLyrics
+} from '@/services/lyricsService';
+import {
+  loadArtistCache,
+  loadPlaylistsFromCache,
+  loadTracksFromCache,
+  saveArtistCache,
+  savePlaylistsToCache,
+  saveTracksToCache
+} from '@/services/storage';
+import { useSettingsStore } from './settingsStore';
+
+export type ActiveTab = 'library' | 'artists' | 'playlists' | 'equalizer' | 'settings';
+
+export const usePlayerStore = defineStore('player', {
+  state: () => ({
+    activeTab: 'library' as ActiveTab,
+    tracks: [] as Track[],
+    artistCache: [] as ArtistCacheEntry[],
+    playlists: [] as Playlist[],
+    queueTrackIds: [] as string[],
+    originalQueueIds: [] as string[],
+    currentTrackId: null as string | null,
+    playMode: 'list_loop' as PlayMode,
+    isPlaying: false,
+    currentTime: 0,
+    duration: 0,
+    volume: 0.85,
+    searchQuery: '',
+    formatFilter: 'all' as string,
+    selectedArtist: null as string | null,
+    selectedPlaylistId: null as string | null,
+    showNowPlaying: false,
+    showQueueDrawer: false,
+    pendingOpusTrack: null as Track | null,
+    currentLyrics: {
+      source: 'none',
+      rawLrc: '',
+      lines: [],
+      hasTranslation: false
+    } as LyricsResult,
+    currentCover: {
+      source: 'none',
+      url: ''
+    } as CoverResult,
+    isTranslatingLyrics: false,
+    toastMessage: ''
+  }),
+
+  getters: {
+    trackMap(state): Map<string, Track> {
+      const m = new Map<string, Track>();
+      for (const t of state.tracks) m.set(t.id, t);
+      return m;
+    },
+    currentTrack(state): Track | null {
+      if (!state.currentTrackId) return null;
+      return state.tracks.find((t) => t.id === state.currentTrackId) ?? null;
+    },
+    filteredTracks(state): Track[] {
+      let base = state.tracks;
+      if (state.formatFilter !== 'all') {
+        base = base.filter((t) => t.format === state.formatFilter);
+      }
+      if (state.searchQuery.trim()) {
+        base = fuzzySearchTracks(base, state.searchQuery);
+      }
+      return base;
+    },
+    queueTracks(state): Track[] {
+      const map = new Map(state.tracks.map((t) => [t.id, t]));
+      return state.queueTrackIds.map((id) => map.get(id)).filter((t): t is Track => Boolean(t));
+    },
+    activeLyricIndex(state): number {
+      return findActiveLyricIndex(state.currentLyrics.lines, state.currentTime);
+    },
+    activeLyricLine(state) {
+      const idx = findActiveLyricIndex(state.currentLyrics.lines, state.currentTime);
+      return idx >= 0 ? state.currentLyrics.lines[idx] : null;
+    }
+  },
+
+  actions: {
+    async init(): Promise<void> {
+      const [tracks, artists, playlists] = await Promise.all([
+        loadTracksFromCache(),
+        loadArtistCache(),
+        loadPlaylistsFromCache()
+      ]);
+      this.tracks = tracks;
+      this.artistCache = artists.length > 0 ? artists : buildArtistCacheEntries(tracks);
+      this.playlists = playlists;
+      this.queueTrackIds = tracks.map((t) => t.id);
+      this.originalQueueIds = this.queueTrackIds.slice();
+
+      audioEngine.init({
+        onTimeUpdate: (time, dur) => {
+          this.currentTime = time;
+          if (dur > 0) this.duration = dur;
+          this.syncSystemLyric();
+        },
+        onEnded: () => {
+          void this.handleTrackEnded();
+        },
+        onPlayStateChange: (playing) => {
+          this.isPlaying = playing;
+        },
+        onNext: () => {
+          void this.playNext();
+        },
+        onPrev: () => {
+          void this.playPrev();
+        },
+        onOpusNeedsFfmpeg: (track) => {
+          this.pendingOpusTrack = track;
+        },
+        onError: (msg) => {
+          this.showToast(msg);
+        }
+      });
+      audioEngine.setVolume(this.volume);
+    },
+
+    showToast(msg: string): void {
+      this.toastMessage = msg;
+      setTimeout(() => {
+        if (this.toastMessage === msg) this.toastMessage = '';
+      }, 3200);
+    },
+
+    async mergeImportedTracks(newTracks: Track[]): Promise<void> {
+      const existingMap = new Map(this.tracks.map((t) => [t.id, t]));
+      for (const t of newTracks) {
+        existingMap.set(t.id, t);
+      }
+      this.tracks = Array.from(existingMap.values());
+      await saveTracksToCache(this.tracks);
+
+      // Rebuild and cache artist groupings on device
+      this.artistCache = buildArtistCacheEntries(this.tracks);
+      await saveArtistCache(this.artistCache);
+
+      if (this.queueTrackIds.length === 0) {
+        this.queueTrackIds = this.tracks.map((t) => t.id);
+        this.originalQueueIds = this.queueTrackIds.slice();
+      }
+    },
+
+    async clearLibrary(): Promise<void> {
+      audioEngine.pause();
+      this.tracks = [];
+      this.artistCache = [];
+      this.queueTrackIds = [];
+      this.originalQueueIds = [];
+      this.currentTrackId = null;
+      this.isPlaying = false;
+      await Promise.all([saveTracksToCache([]), saveArtistCache([])]);
+    },
+
+    async playTrack(track: Track, customList?: Track[]): Promise<void> {
+      const settings = useSettingsStore();
+
+      if (customList) {
+        const ids = customList.map((t) => t.id);
+        this.originalQueueIds = ids.slice();
+        this.queueTrackIds =
+          this.playMode === 'random' ? unbiasedShuffle(ids, track.id) : ids.slice();
+      } else if (!this.queueTrackIds.includes(track.id)) {
+        this.queueTrackIds.push(track.id);
+        this.originalQueueIds.push(track.id);
+      }
+
+      this.currentTrackId = track.id;
+      this.currentTime = 0;
+      this.duration = track.duration || 0;
+
+      // Resolve cover & lyrics in parallel
+      void this.refreshTrackAssets(track);
+
+      const started = await audioEngine.loadAndPlay(track, settings.simulateIosOpusCheck);
+      if (started) {
+        this.isPlaying = true;
+      }
+    },
+
+    async refreshTrackAssets(track: Track): Promise<void> {
+      const settings = useSettingsStore();
+
+      // Revoke old blob URL if needed
+      if (this.currentCover.revokeOnUnmount && this.currentCover.url) {
+        URL.revokeObjectURL(this.currentCover.url);
+      }
+
+      const [coverRes, lyricRes] = await Promise.all([
+        resolveCoverForTrack(track, settings.neteaseApiBase),
+        resolveLyricsForTrack(track, settings.neteaseApiBase)
+      ]);
+
+      if (this.currentTrackId === track.id) {
+        this.currentCover = coverRes;
+        this.currentLyrics = lyricRes;
+        audioEngine.updateCoverForSystemMedia(coverRes.url);
+        this.syncSystemLyric();
+      }
+    },
+
+    syncSystemLyric(): void {
+      const settings = useSettingsStore();
+      const line = this.activeLyricLine;
+      void audioEngine.updateSystemLyric(
+        line?.text || this.currentTrack?.title || '',
+        line?.translation,
+        settings.desktopLyric
+      );
+    },
+
+    async togglePlayPause(): Promise<void> {
+      if (!this.currentTrack) {
+        if (this.tracks.length > 0) {
+          await this.playTrack(this.tracks[0], this.tracks);
+        }
+        return;
+      }
+      if (this.isPlaying) {
+        audioEngine.pause();
+      } else {
+        await audioEngine.play();
+      }
+    },
+
+    async handleTrackEnded(): Promise<void> {
+      if (this.playMode === 'single_loop' && this.currentTrack) {
+        audioEngine.seek(0);
+        await audioEngine.play();
+        return;
+      }
+
+      if (this.queueTrackIds.length === 0 || !this.currentTrackId) return;
+      const idx = this.queueTrackIds.indexOf(this.currentTrackId);
+
+      if (this.playMode === 'no_loop') {
+        if (idx >= 0 && idx + 1 < this.queueTrackIds.length) {
+          const nextId = this.queueTrackIds[idx + 1];
+          const nextTrack = this.tracks.find((t) => t.id === nextId);
+          if (nextTrack) await this.playTrack(nextTrack);
+        } else {
+          // Stop cleanly when reaching end of playlist
+          this.isPlaying = false;
+        }
+        return;
+      }
+
+      await this.playNext();
+    },
+
+    async playNext(): Promise<void> {
+      if (this.queueTrackIds.length === 0) return;
+      const idx = this.currentTrackId ? this.queueTrackIds.indexOf(this.currentTrackId) : -1;
+      const nextIdx = idx < 0 ? 0 : (idx + 1) % this.queueTrackIds.length;
+      const nextTrack = this.tracks.find((t) => t.id === this.queueTrackIds[nextIdx]);
+      if (nextTrack) {
+        await this.playTrack(nextTrack);
+      }
+    },
+
+    async playPrev(): Promise<void> {
+      if (this.queueTrackIds.length === 0) return;
+      if (this.currentTime > 4) {
+        audioEngine.seek(0);
+        return;
+      }
+      const idx = this.currentTrackId ? this.queueTrackIds.indexOf(this.currentTrackId) : 0;
+      const prevIdx = (idx - 1 + this.queueTrackIds.length) % this.queueTrackIds.length;
+      const prevTrack = this.tracks.find((t) => t.id === this.queueTrackIds[prevIdx]);
+      if (prevTrack) {
+        await this.playTrack(prevTrack);
+      }
+    },
+
+    cyclePlayMode(): void {
+      const order: PlayMode[] = ['list_loop', 'no_loop', 'random', 'single_loop'];
+      const next = order[(order.indexOf(this.playMode) + 1) % order.length];
+      this.setPlayMode(next);
+    },
+
+    setPlayMode(mode: PlayMode): void {
+      this.playMode = mode;
+      if (mode === 'random') {
+        const base = this.originalQueueIds.length ? this.originalQueueIds : this.queueTrackIds;
+        this.queueTrackIds = unbiasedShuffle(base, this.currentTrackId ?? undefined);
+      } else if (this.originalQueueIds.length > 0) {
+        this.queueTrackIds = this.originalQueueIds.slice();
+      }
+    },
+
+    async shufflePlayAll(): Promise<void> {
+      if (this.tracks.length === 0) return;
+      this.playMode = 'random';
+      const ids = this.tracks.map((t) => t.id);
+      this.originalQueueIds = ids.slice();
+      this.queueTrackIds = unbiasedShuffle(ids);
+      const first = this.tracks.find((t) => t.id === this.queueTrackIds[0]);
+      if (first) await this.playTrack(first);
+    },
+
+    seekTo(sec: number): void {
+      audioEngine.seek(sec);
+      this.currentTime = sec;
+    },
+
+    setVolume(vol: number): void {
+      this.volume = vol;
+      audioEngine.setVolume(vol);
+    },
+
+    removeFromQueue(trackId: string): void {
+      this.queueTrackIds = this.queueTrackIds.filter((id) => id !== trackId);
+      this.originalQueueIds = this.originalQueueIds.filter((id) => id !== trackId);
+    },
+
+    clearQueue(): void {
+      this.queueTrackIds = [];
+      this.originalQueueIds = [];
+    },
+
+    // Custom Playlists CRUD
+    async createPlaylist(name: string): Promise<Playlist | null> {
+      const trimmed = name.trim();
+      if (!trimmed) return null;
+      const pl: Playlist = {
+        id: `pl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        name: trimmed,
+        trackIds: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+      this.playlists.push(pl);
+      await savePlaylistsToCache(this.playlists);
+      return pl;
+    },
+
+    async deletePlaylist(playlistId: string): Promise<void> {
+      this.playlists = this.playlists.filter((p) => p.id !== playlistId);
+      if (this.selectedPlaylistId === playlistId) {
+        this.selectedPlaylistId = null;
+      }
+      await savePlaylistsToCache(this.playlists);
+    },
+
+    async renamePlaylist(playlistId: string, newName: string): Promise<void> {
+      const pl = this.playlists.find((p) => p.id === playlistId);
+      if (!pl || !newName.trim()) return;
+      pl.name = newName.trim();
+      pl.updatedAt = Date.now();
+      await savePlaylistsToCache(this.playlists);
+    },
+
+    async addTrackToPlaylist(playlistId: string, trackId: string): Promise<void> {
+      const pl = this.playlists.find((p) => p.id === playlistId);
+      if (!pl) return;
+      if (!pl.trackIds.includes(trackId)) {
+        pl.trackIds.push(trackId);
+        pl.updatedAt = Date.now();
+        await savePlaylistsToCache(this.playlists);
+      }
+    },
+
+    async removeTrackFromPlaylist(playlistId: string, trackId: string): Promise<void> {
+      const pl = this.playlists.find((p) => p.id === playlistId);
+      if (!pl) return;
+      pl.trackIds = pl.trackIds.filter((id) => id !== trackId);
+      pl.updatedAt = Date.now();
+      await savePlaylistsToCache(this.playlists);
+    },
+
+    // Custom lyrics / cover & translation
+    async setCustomLyricsForTrack(trackId: string, rawOrBytes: ArrayBuffer | string): Promise<void> {
+      await saveCustomLyrics(trackId, rawOrBytes);
+      if (this.currentTrackId === trackId && this.currentTrack) {
+        await this.refreshTrackAssets(this.currentTrack);
+      }
+    },
+
+    async setCustomCoverForTrack(trackId: string, blob: Blob): Promise<void> {
+      await saveCustomCover(trackId, blob);
+      if (this.currentTrackId === trackId && this.currentTrack) {
+        await this.refreshTrackAssets(this.currentTrack);
+      }
+    },
+
+    async translateCurrentLyrics(): Promise<void> {
+      if (!this.currentTrack || this.currentLyrics.lines.length === 0) return;
+      const settings = useSettingsStore();
+      this.isTranslatingLyrics = true;
+      try {
+        const translated = await translateAndCacheLyrics(
+          this.currentTrack,
+          this.currentLyrics.lines,
+          'zh-CN',
+          settings.neteaseApiBase
+        );
+        this.currentLyrics = {
+          ...this.currentLyrics,
+          lines: translated,
+          hasTranslation: translated.some((l) => Boolean(l.translation))
+        };
+        this.syncSystemLyric();
+      } finally {
+        this.isTranslatingLyrics = false;
+      }
+    }
+  }
+});

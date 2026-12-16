@@ -1,0 +1,21 @@
+appId: com.sugarplayer.app
+productName: Sugar Player
+directories:
+  output: release
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+win:
+  target:
+    - nsis
+    - portable
+mac:
+  target:
+    - dmg
+  category: public.app-category.music
+linux:
+  target:
+    - AppImage
+    - deb
+  category: AudioVideo
