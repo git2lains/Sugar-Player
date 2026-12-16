@@ -1,87 +1,234 @@
 <template>
   <transition name="slide-up">
-    <div v-if="player.showNowPlaying" class="np-overlay glass-panel-elevated">
-      <div class="np-header">
-        <button class="glass-btn" @click="player.showNowPlaying = false">
-          ↓ {{ t.common.close }}
-        </button>
-        <div class="np-badges">
-          <span class="glass-badge">
-            {{ t.player.sources[player.currentCover.source] }}
-          </span>
-          <span class="glass-badge">
-            {{ t.player.sources[player.currentLyrics.source] }}
-          </span>
-        </div>
+    <div v-if="player.showNowPlaying" class="salt-np-overlay">
+      <!-- Diffused Salt-Player-style Fullscreen Backdrop -->
+      <div class="salt-np-backdrop" aria-hidden="true">
+        <div
+          v-if="player.currentCover.url"
+          class="salt-np-cover-blur"
+          :style="{ backgroundImage: `url(${player.currentCover.url})` }"
+        ></div>
+        <div class="salt-np-gradient" :style="backdropGradientStyle"></div>
       </div>
 
-      <div class="np-body">
-        <div class="np-cover-col">
-          <div class="np-cover-art glass-panel">
-            <img v-if="player.currentCover.url" :src="player.currentCover.url" alt="Album Art" />
-            <span v-else class="np-cover-fallback">🎶</span>
+      <div class="salt-np-container">
+        <!-- Top Header: Left Song/Artist, Right Audio Badge & Collapse -->
+        <header class="salt-np-header">
+          <div class="salt-title-group">
+            <h2 class="salt-title">{{ player.currentTrack?.title || t.player.noTrack }}</h2>
+            <p class="salt-artist">{{ player.currentTrack?.artist || t.player.selectHint }}</p>
           </div>
-          <h2 class="np-title">{{ player.currentTrack?.title || t.player.noTrack }}</h2>
-          <p class="np-artist">{{ player.currentTrack?.artist }}</p>
-
-          <div class="np-asset-actions">
-            <label class="glass-btn">
-              🖼️ {{ t.player.uploadCustomCover }}
-              <input type="file" accept="image/*" hidden @change="onUploadCover" />
-            </label>
-            <label class="glass-btn">
-              📝 {{ t.player.editCustomLyric }}
-              <input type="file" accept=".lrc,.txt" hidden @change="onUploadLrc" />
-            </label>
+          <div class="salt-top-right">
+            <span v-if="player.currentTrack" class="salt-format-pill">
+              {{ player.currentTrack.format.toUpperCase() }}
+            </span>
             <button
-              v-if="player.currentLyrics.lines.length > 0"
-              class="glass-btn glass-btn--primary"
-              :disabled="player.isTranslatingLyrics"
-              @click="player.translateCurrentLyrics()"
+              class="salt-icon-btn"
+              :title="showFullLyrics ? t.player.collapseLyrics : t.player.expandLyrics"
+              @click="showFullLyrics = !showFullLyrics"
             >
-              🌐 {{
-                player.isTranslatingLyrics
-                  ? t.player.translating
-                  : player.currentLyrics.hasTranslation
-                    ? t.player.translated
-                    : t.player.translateLyrics
-              }}
+              {{ showFullLyrics ? '🖼️' : '词' }}
+            </button>
+            <button class="salt-icon-btn" :title="t.common.close" @click="player.showNowPlaying = false">
+              ⌄
             </button>
           </div>
-          <div class="priority-hints">
-            <div>{{ t.player.lyricPriorityHint }}</div>
-            <div>{{ t.player.coverPriorityHint }}</div>
+        </header>
+
+        <!-- Center Stage: Cover + Floating Dual-Line Lyrics OR Full Scrolling Lyrics -->
+        <div class="salt-np-stage" :class="{ 'salt-np-stage--split': !showFullLyrics }">
+          <!-- Cover Hero Mode (Default on mobile / Left on wide screen) -->
+          <div v-if="!showFullLyrics" class="salt-cover-hero">
+            <div class="salt-artwork-wrap">
+              <img
+                v-if="player.currentCover.url"
+                :src="player.currentCover.url"
+                alt="Album Art"
+                class="salt-artwork"
+              />
+              <div v-else class="salt-artwork salt-artwork--empty">🎶</div>
+            </div>
+
+            <!-- Salt-style 2-line preview right above progress bar -->
+            <div class="salt-mini-lyrics" @click="showFullLyrics = true">
+              <div class="salt-mini-line--active">
+                {{ player.activeLyricLine?.text || (player.currentLyrics.lines.length ? '...' : t.player.noLyrics) }}
+              </div>
+              <div class="salt-mini-line--sub">
+                {{ player.activeLyricLine?.translation || nextLyricText || '' }}
+              </div>
+            </div>
+          </div>
+
+          <!-- Full Scrolling Lyrics Mode -->
+          <div
+            ref="lyricsScrollRef"
+            class="salt-lyrics-scroll"
+            :class="{ 'salt-lyrics-scroll--desktop-side': !showFullLyrics }"
+          >
+            <div v-if="player.currentLyrics.lines.length === 0" class="salt-no-lyrics">
+              {{ t.player.noLyrics }}
+            </div>
+            <div
+              v-for="(line, idx) in player.currentLyrics.lines"
+              :key="`${idx}-${line.time}`"
+              class="salt-lyric-item"
+              :class="{ 'salt-lyric-item--active': idx === player.activeLyricIndex }"
+              @click="player.seekTo(line.time)"
+            >
+              <div class="salt-lyric-orig">{{ line.text }}</div>
+              <div v-if="line.translation" class="salt-lyric-trans">{{ line.translation }}</div>
+            </div>
           </div>
         </div>
 
-        <div ref="lyricsScrollRef" class="np-lyrics-col glass-panel">
-          <div v-if="player.currentLyrics.lines.length === 0" class="no-lyrics">
-            {{ t.player.noLyrics }}
+        <!-- Bottom Player Deck: Minimalist Progress, Transport, 5-Icon Bar -->
+        <footer class="salt-np-deck">
+          <div class="salt-progress-wrap">
+            <input
+              type="range"
+              class="salt-slider"
+              min="0"
+              :max="player.duration || 100"
+              step="0.2"
+              :value="player.currentTime"
+              @input="onSeek"
+            />
+            <div class="salt-time-row">
+              <span>{{ fmt(player.currentTime) }}</span>
+              <span>{{ fmt(player.duration) }}</span>
+            </div>
           </div>
-          <div
-            v-for="(line, idx) in player.currentLyrics.lines"
-            :key="`${idx}-${line.time}`"
-            class="lyric-line"
-            :class="{ 'lyric-line--active': idx === player.activeLyricIndex }"
-            @click="player.seekTo(line.time)"
-          >
-            <div class="lyric-orig">{{ line.text }}</div>
-            <div v-if="line.translation" class="lyric-trans">{{ line.translation }}</div>
+
+          <div class="salt-transport">
+            <button class="salt-ctrl-btn" @click="player.playPrev()">⏮</button>
+            <button class="salt-play-btn" @click="player.togglePlayPause()">
+              {{ player.isPlaying ? '⏸' : '▶' }}
+            </button>
+            <button class="salt-ctrl-btn" @click="player.playNext()">⏭</button>
           </div>
-        </div>
+
+          <!-- 5-Icon Bottom Action Row (Salt Player layout) -->
+          <div class="salt-bottom-actions">
+            <button class="salt-action-btn" :title="t.player.modes[player.playMode]" @click="player.cyclePlayMode()">
+              {{ modeIcon }}
+            </button>
+            <button
+              class="salt-action-btn"
+              :class="{ 'salt-action-btn--on': settings.desktopLyric.enabled }"
+              :title="t.player.desktopLyrics"
+              @click="settings.updateDesktopLyric({ enabled: !settings.desktopLyric.enabled })"
+            >
+              词
+            </button>
+            <button class="salt-action-btn" :title="t.nav.equalizer" @click="openEqualizer">
+              🎚️
+            </button>
+            <button
+              class="salt-action-btn"
+              :title="t.player.queueTitle"
+              @click="player.showQueueDrawer = true"
+            >
+              ☰
+            </button>
+            <button
+              class="salt-action-btn"
+              :title="t.player.moreActions"
+              @click="showAssetSheet = !showAssetSheet"
+            >
+              •••
+            </button>
+          </div>
+
+          <!-- Floating Asset/Translation Menu -->
+          <div v-if="showAssetSheet" class="salt-asset-sheet glass-panel-elevated">
+            <div class="sheet-badges">
+              <span class="glass-badge">{{ t.player.sources[player.currentCover.source] }}</span>
+              <span class="glass-badge">{{ t.player.sources[player.currentLyrics.source] }}</span>
+            </div>
+            <div class="sheet-btns">
+              <label class="glass-btn">
+                🖼️ {{ t.player.uploadCustomCover }}
+                <input type="file" accept="image/*" hidden @change="onUploadCover" />
+              </label>
+              <label class="glass-btn">
+                📝 {{ t.player.editCustomLyric }}
+                <input type="file" accept=".lrc,.txt" hidden @change="onUploadLrc" />
+              </label>
+              <button
+                v-if="player.currentLyrics.lines.length > 0"
+                class="glass-btn glass-btn--primary"
+                :disabled="player.isTranslatingLyrics"
+                @click="player.translateCurrentLyrics()"
+              >
+                🌐 {{
+                  player.isTranslatingLyrics
+                    ? t.player.translating
+                    : player.currentLyrics.hasTranslation
+                      ? t.player.translated
+                      : t.player.translateLyrics
+                }}
+              </button>
+            </div>
+          </div>
+        </footer>
       </div>
     </div>
   </transition>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from '@/i18n';
 import { usePlayerStore } from '@/stores/playerStore';
+import { useSettingsStore } from '@/stores/settingsStore';
+import { extractCoverPalette, type ExtractedPalette } from '@/utils/colorExtractor';
 
 const { t } = useI18n();
 const player = usePlayerStore();
+const settings = useSettingsStore();
+
 const lyricsScrollRef = ref<HTMLElement | null>(null);
+const showFullLyrics = ref(false);
+const showAssetSheet = ref(false);
+
+const palette = ref<ExtractedPalette>({
+  primary: 'rgb(20, 35, 62)',
+  secondary: 'rgb(16, 26, 48)',
+  tertiary: 'rgb(26, 38, 56)'
+});
+
+watch(
+  () => player.currentCover.url,
+  async (url) => {
+    palette.value = await extractCoverPalette(url, 'dark');
+  },
+  { immediate: true }
+);
+
+const backdropGradientStyle = computed(() => ({
+  background: `radial-gradient(circle at 25% 22%, ${palette.value.primary} 0%, transparent 62%), radial-gradient(circle at 80% 78%, ${palette.value.tertiary} 0%, transparent 65%), linear-gradient(180deg, rgba(8,12,20,0.42) 0%, rgba(8,12,20,0.78) 100%)`
+}));
+
+const nextLyricText = computed(() => {
+  const idx = player.activeLyricIndex;
+  const lines = player.currentLyrics.lines;
+  if (idx >= 0 && idx + 1 < lines.length) return lines[idx + 1].text;
+  return '';
+});
+
+const modeIcon = computed(() => {
+  switch (player.playMode) {
+    case 'list_loop':
+      return '🔁';
+    case 'no_loop':
+      return '⏹️';
+    case 'random':
+      return '🔀';
+    case 'single_loop':
+      return '🔂';
+  }
+});
 
 watch(
   () => player.activeLyricIndex,
@@ -94,6 +241,22 @@ watch(
     }
   }
 );
+
+function fmt(sec: number): string {
+  if (!sec || !Number.isFinite(sec)) return '00:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function onSeek(e: Event) {
+  player.seekTo(Number((e.target as HTMLInputElement).value));
+}
+
+function openEqualizer() {
+  player.showNowPlaying = false;
+  player.activeTab = 'equalizer';
+}
 
 async function onUploadCover(e: Event) {
   const input = e.target as HTMLInputElement;
@@ -115,124 +278,317 @@ async function onUploadLrc(e: Event) {
 </script>
 
 <style scoped>
-.np-overlay {
+.salt-np-overlay {
   position: fixed;
-  inset: 14px;
+  inset: 0;
   z-index: 40;
+  color: #f8fafc;
+  overflow: hidden;
+  background: var(--bg-base);
+}
+
+.salt-np-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.salt-np-cover-blur {
+  position: absolute;
+  inset: -16%;
+  background-size: cover;
+  background-position: center;
+  filter: blur(76px) saturate(1.4) brightness(0.56);
+  transform: scale(1.22);
+  transition: background-image 0.7s ease;
+}
+
+.salt-np-gradient {
+  position: absolute;
+  inset: 0;
+}
+
+.salt-np-container {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: max(20px, env(safe-area-inset-top)) 24px max(22px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
-  padding: 20px;
+  justify-content: space-between;
   gap: 16px;
 }
 
-.np-header {
+.salt-np-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-}
-
-.np-badges {
-  display: flex;
-  gap: 8px;
-}
-
-.np-body {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 360px 1fr;
-  gap: 24px;
-}
-
-.np-cover-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 10px;
-}
-
-.np-cover-art {
-  width: 240px;
-  height: 240px;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.np-cover-art img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.np-cover-fallback {
-  font-size: 64px;
-}
-
-.np-title {
-  margin: 6px 0 0;
-  font-size: 20px;
-}
-
-.np-artist {
-  margin: 0;
-  color: var(--text-secondary);
-}
-
-.np-asset-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 6px;
-}
-
-.priority-hints {
-  font-size: 11px;
-  color: var(--text-muted);
-  line-height: 1.5;
-}
-
-.np-lyrics-col {
-  padding: 24px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
   gap: 14px;
 }
 
-.lyric-line {
+.salt-title-group {
+  min-width: 0;
+}
+
+.salt-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.salt-artist {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: rgba(241, 245, 249, 0.65);
+}
+
+.salt-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.salt-format-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.salt-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  backdrop-filter: blur(12px);
+}
+
+.salt-np-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 36px;
+}
+
+.salt-cover-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  flex: 1;
+  max-width: 360px;
+}
+
+.salt-artwork-wrap {
+  width: min(300px, 68vw);
+  height: min(300px, 68vw);
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.salt-artwork {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.salt-artwork--empty {
+  background: rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 72px;
+}
+
+.salt-mini-lyrics {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  padding: 6px 4px;
+}
+
+.salt-mini-line--active {
+  font-size: 15.5px;
+  font-weight: 600;
+  color: #ffffff;
+  line-height: 1.45;
+}
+
+.salt-mini-line--sub {
+  font-size: 13.5px;
+  color: rgba(255, 255, 255, 0.56);
+  margin-top: 4px;
+  line-height: 1.4;
+}
+
+.salt-lyrics-scroll {
+  flex: 1.2;
+  height: 100%;
+  overflow-y: auto;
+  padding: 20px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  mask-image: linear-gradient(180deg, transparent 0%, #000 10%, #000 90%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 10%, #000 90%, transparent 100%);
+}
+
+.salt-lyric-item {
+  padding: 6px 12px;
+  border-radius: 12px;
+  color: rgba(255, 255, 255, 0.48);
+  cursor: pointer;
+  transition: all 0.22s ease;
+}
+
+.salt-lyric-item:hover {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.salt-lyric-item--active {
+  color: #ffffff;
+  font-size: 19px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(14px);
+}
+
+.salt-lyric-trans {
+  font-size: 13.5px;
+  font-weight: 400;
+  opacity: 0.78;
+  margin-top: 4px;
+}
+
+.salt-no-lyrics {
+  margin: auto;
+  color: rgba(255, 255, 255, 0.55);
+  text-align: center;
+}
+
+.salt-np-deck {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 520px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.salt-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.salt-slider {
+  width: 100%;
+  height: 4px;
+  accent-color: #ffffff;
+  cursor: pointer;
+}
+
+.salt-time-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.salt-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+}
+
+.salt-ctrl-btn {
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-size: 24px;
+  cursor: pointer;
+  padding: 6px;
+  opacity: 0.9;
+}
+
+.salt-play-btn {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(18px);
+  color: #ffffff;
+  font-size: 22px;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.salt-bottom-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px 0;
+}
+
+.salt-action-btn {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 17px;
+  cursor: pointer;
   padding: 6px 10px;
   border-radius: 10px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.2s ease;
 }
 
-.lyric-line:hover {
-  background: var(--glass-bg-hover);
+.salt-action-btn--on {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.14);
 }
 
-.lyric-line--active {
-  color: var(--text-primary);
-  font-size: 18px;
-  font-weight: 700;
-  background: var(--accent-soft);
+.salt-asset-sheet {
+  position: absolute;
+  bottom: 54px;
+  left: 0;
+  right: 0;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.lyric-trans {
-  font-size: 13px;
-  opacity: 0.85;
-  margin-top: 3px;
-}
-
-.no-lyrics {
-  margin: auto;
-  color: var(--text-muted);
-  text-align: center;
+.sheet-badges,
+.sheet-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .slide-up-enter-active,
@@ -247,17 +603,8 @@ async function onUploadLrc(e: Event) {
 }
 
 @media (max-width: 820px) {
-  .np-overlay {
-    inset: 6px;
-    padding: 12px;
-  }
-  .np-body {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-  }
-  .np-cover-art {
-    width: 140px;
-    height: 140px;
+  .salt-lyrics-scroll--desktop-side {
+    display: none;
   }
 }
 </style>

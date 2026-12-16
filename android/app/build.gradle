@@ -16,8 +16,29 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    buildTypes {
+    signingConfigs {
+        debug {
+            v1SigningEnabled true
+            v2SigningEnabled true
+        }
         release {
+            def ksFile = System.getenv("SUGAR_KEYSTORE_FILE") ?: project.findProperty("SUGAR_KEYSTORE_FILE")
+            if (ksFile) {
+                storeFile file(ksFile)
+                storePassword System.getenv("SUGAR_KEYSTORE_PASSWORD") ?: project.findProperty("SUGAR_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("SUGAR_KEY_ALIAS") ?: project.findProperty("SUGAR_KEY_ALIAS")
+                keyPassword System.getenv("SUGAR_KEY_PASSWORD") ?: project.findProperty("SUGAR_KEY_PASSWORD")
+                v1SigningEnabled true
+                v2SigningEnabled true
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            signingConfig signingConfigs.release.storeFile != null ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

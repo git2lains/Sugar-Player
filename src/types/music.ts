@@ -117,9 +117,17 @@ export interface DesktopLyricConfig {
   y: number;
 }
 
+export interface UiAppearanceConfig {
+  backgroundColor: string;
+  glassOpacity: number; // 0.12 to 0.92
+  glassBlur: number; // 8 to 40 px
+  albumArtBackdrop: boolean;
+}
+
 export interface AppSettings {
   theme: ThemeMode;
   language: LanguageCode;
+  uiAppearance: UiAppearanceConfig;
   desktopLyric: DesktopLyricConfig;
   neteaseApiBase: string;
   simulateIosOpusCheck: boolean;

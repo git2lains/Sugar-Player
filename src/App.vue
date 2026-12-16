@@ -1,8 +1,14 @@
 <template>
   <div class="sugar-backdrop" aria-hidden="true">
-    <div class="sugar-orb sugar-orb--1"></div>
-    <div class="sugar-orb sugar-orb--2"></div>
-    <div class="sugar-orb sugar-orb--3"></div>
+    <div
+      v-if="settings.uiAppearance.albumArtBackdrop && player.currentCover.url"
+      class="sugar-cover-mesh"
+      :style="{ backgroundImage: `url(${player.currentCover.url})` }"
+    ></div>
+    <div class="sugar-orb sugar-orb--1" :style="{ background: orbColors.primary }"></div>
+    <div class="sugar-orb sugar-orb--2" :style="{ background: orbColors.secondary }"></div>
+    <div class="sugar-orb sugar-orb--3" :style="{ background: orbColors.tertiary }"></div>
+    <div class="sugar-backdrop-scrim"></div>
   </div>
 
   <div class="app-shell">
@@ -38,10 +44,11 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { usePlayerStore } from '@/stores/playerStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useEqStore } from '@/stores/eqStore';
+import { extractCoverPalette, type ExtractedPalette } from '@/utils/colorExtractor';
 import TopBar from '@/components/TopBar.vue';
 import SideNav from '@/components/SideNav.vue';
 import PermissionBanner from '@/components/PermissionBanner.vue';
@@ -59,6 +66,31 @@ import OpusFfmpegModal from '@/components/OpusFfmpegModal.vue';
 const player = usePlayerStore();
 const settings = useSettingsStore();
 const eq = useEqStore();
+
+const orbColors = ref<ExtractedPalette>({
+  primary: 'var(--bg-orb-1)',
+  secondary: 'var(--bg-orb-2)',
+  tertiary: 'var(--bg-orb-3)'
+});
+
+async function refreshBackdropPalette() {
+  if (!settings.uiAppearance.albumArtBackdrop || !player.currentCover.url) {
+    orbColors.value = {
+      primary: 'var(--bg-orb-1)',
+      secondary: 'var(--bg-orb-2)',
+      tertiary: 'var(--bg-orb-3)'
+    };
+    return;
+  }
+  orbColors.value = await extractCoverPalette(player.currentCover.url, settings.theme);
+}
+
+watch(
+  () => [player.currentCover.url, settings.theme, settings.uiAppearance.albumArtBackdrop],
+  () => {
+    void refreshBackdropPalette();
+  }
+);
 
 onMounted(async () => {
   await settings.init();

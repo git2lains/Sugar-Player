@@ -94,6 +94,9 @@ const zh = {
       online: '在线匹配',
       none: '暂无'
     },
+    expandLyrics: '展开歌词',
+    collapseLyrics: '封面模式',
+    moreActions: '更多与资源管理',
     noLyrics: '暂无匹配歌词，可尝试点击翻译/联网匹配或上传自定义 LRC'
   },
   equalizer: {
@@ -151,9 +154,15 @@ const zh = {
   },
   settings: {
     title: '设置与关于',
-    appearanceTitle: '外观与语言',
+    appearanceTitle: '外观、毛玻璃与背景',
     themeLabel: '界面主题',
     languageLabel: '界面语言',
+    uiBgColorLabel: '界面背景底色',
+    uiGlassOpacityLabel: '毛玻璃透明度',
+    uiGlassBlurLabel: '毛玻璃模糊度',
+    albumBackdropLabel: '随专辑封面渲染动态流光背景',
+    resetAppearanceBtn: '恢复默认外观',
+    previewLabel: '实时效果预览',
     apiTitle: '在线歌词与封面服务',
     apiDesc: '默认通过 Cloudflare Pages Function (/api/netease) 代理网易云音乐接口，也可自定义兼容接口地址。',
     apiPlaceholder: '例如：/api/netease 或自定义代理地址',

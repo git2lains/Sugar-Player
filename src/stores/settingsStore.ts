@@ -1,5 +1,11 @@
 import { defineStore } from 'pinia';
-import type { AppSettings, DesktopLyricConfig, LanguageCode, ThemeMode } from '@/types/music';
+import type {
+  AppSettings,
+  DesktopLyricConfig,
+  LanguageCode,
+  ThemeMode,
+  UiAppearanceConfig
+} from '@/types/music';
 import { setAppLanguage } from '@/i18n';
 import { loadSettingsFromCache, saveSettingsToCache } from '@/services/storage';
 import { isFfmpegCoreCached } from '@/services/ffmpegOpusService';
@@ -8,19 +14,29 @@ const DEFAULT_DESKTOP_LYRIC: DesktopLyricConfig = {
   enabled: false,
   locked: false,
   solidBackground: false,
-  backgroundColor: '#1e242c',
-  backgroundOpacity: 0.72,
-  textColor: '#dde2e8',
-  highlightColor: '#b8cad8',
+  backgroundColor: '#1a2436',
+  backgroundOpacity: 0.65,
+  textColor: '#e2e8f0',
+  highlightColor: '#ffffff',
   fontSize: 20,
   x: 120,
   y: 72
 };
 
+function defaultUiAppearance(theme: ThemeMode): UiAppearanceConfig {
+  return {
+    backgroundColor: theme === 'dark' ? '#0d1522' : '#eef1f6',
+    glassOpacity: theme === 'dark' ? 0.42 : 0.56,
+    glassBlur: 28,
+    albumArtBackdrop: true
+  };
+}
+
 export const useSettingsStore = defineStore('settings', {
   state: (): AppSettings => ({
     theme: 'dark',
     language: 'zh-CN',
+    uiAppearance: defaultUiAppearance('dark'),
     desktopLyric: { ...DEFAULT_DESKTOP_LYRIC },
     neteaseApiBase: '/api/netease',
     simulateIosOpusCheck: false,
@@ -32,6 +48,10 @@ export const useSettingsStore = defineStore('settings', {
       if (saved) {
         this.theme = saved.theme ?? 'dark';
         this.language = saved.language ?? 'zh-CN';
+        this.uiAppearance = {
+          ...defaultUiAppearance(this.theme),
+          ...(saved.uiAppearance ?? {})
+        };
         this.desktopLyric = { ...DEFAULT_DESKTOP_LYRIC, ...(saved.desktopLyric ?? {}) };
         this.neteaseApiBase = saved.neteaseApiBase || '/api/netease';
         this.simulateIosOpusCheck = Boolean(saved.simulateIosOpusCheck);
@@ -41,17 +61,44 @@ export const useSettingsStore = defineStore('settings', {
       setAppLanguage(this.language);
     },
     applyTheme(): void {
-      if (typeof document !== 'undefined') {
-        document.documentElement.setAttribute('data-theme', this.theme);
-      }
+      if (typeof document === 'undefined') return;
+      const root = document.documentElement;
+      root.setAttribute('data-theme', this.theme);
+      root.style.setProperty('--user-bg-base', this.uiAppearance.backgroundColor);
+      root.style.setProperty('--glass-opacity', String(this.uiAppearance.glassOpacity));
+      root.style.setProperty(
+        '--glass-elevated-opacity',
+        String(Math.min(0.95, this.uiAppearance.glassOpacity + 0.24))
+      );
+      root.style.setProperty('--glass-blur', `${this.uiAppearance.glassBlur}px`);
     },
     toggleTheme(): void {
+      const prevDefault = defaultUiAppearance(this.theme).backgroundColor.toLowerCase();
       this.theme = this.theme === 'dark' ? 'light' : 'dark';
+      if (this.uiAppearance.backgroundColor.toLowerCase() === prevDefault) {
+        this.uiAppearance.backgroundColor = defaultUiAppearance(this.theme).backgroundColor;
+        this.uiAppearance.glassOpacity = defaultUiAppearance(this.theme).glassOpacity;
+      }
       this.applyTheme();
       void this.persist();
     },
     setTheme(mode: ThemeMode): void {
+      const prevDefault = defaultUiAppearance(this.theme).backgroundColor.toLowerCase();
       this.theme = mode;
+      if (this.uiAppearance.backgroundColor.toLowerCase() === prevDefault) {
+        this.uiAppearance.backgroundColor = defaultUiAppearance(mode).backgroundColor;
+        this.uiAppearance.glassOpacity = defaultUiAppearance(mode).glassOpacity;
+      }
+      this.applyTheme();
+      void this.persist();
+    },
+    updateUiAppearance(patch: Partial<UiAppearanceConfig>): void {
+      this.uiAppearance = { ...this.uiAppearance, ...patch };
+      this.applyTheme();
+      void this.persist();
+    },
+    resetUiAppearance(): void {
+      this.uiAppearance = defaultUiAppearance(this.theme);
       this.applyTheme();
       void this.persist();
     },
@@ -106,6 +153,7 @@ export const useSettingsStore = defineStore('settings', {
       await saveSettingsToCache({
         theme: this.theme,
         language: this.language,
+        uiAppearance: { ...this.uiAppearance },
         desktopLyric: { ...this.desktopLyric },
         neteaseApiBase: this.neteaseApiBase,
         simulateIosOpusCheck: this.simulateIosOpusCheck,

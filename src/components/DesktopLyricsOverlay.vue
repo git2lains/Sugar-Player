@@ -42,8 +42,10 @@ const settings = useSettingsStore();
 const cfg = computed(() => settings.desktopLyric);
 
 function hexToRgba(hex: string, alpha: number): string {
-  const clean = hex.replace('#', '');
-  const num = parseInt(clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean, 16);
+  const clean = (hex || '#1a2436').replace('#', '');
+  const expanded = clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean;
+  const num = parseInt(expanded, 16);
+  if (Number.isNaN(num)) return `rgba(26, 36, 54, ${alpha})`;
   const r = (num >> 16) & 255;
   const g = (num >> 8) & 255;
   const b = num & 255;
@@ -51,15 +53,19 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 const overlayStyle = computed(() => {
-  const bg = cfg.value.solidBackground
-    ? hexToRgba(cfg.value.backgroundColor, cfg.value.backgroundOpacity)
-    : `rgba(15, 23, 42, ${cfg.value.backgroundOpacity * 0.45})`;
+  // Both solid and frosted-glass modes honor user-chosen backgroundColor & backgroundOpacity
+  const alpha = cfg.value.solidBackground
+    ? cfg.value.backgroundOpacity
+    : cfg.value.backgroundOpacity * 0.65;
+  const bg = hexToRgba(cfg.value.backgroundColor, alpha);
+  const blur = cfg.value.solidBackground ? 'none' : 'blur(22px) saturate(135%)';
 
   return {
     left: `${cfg.value.x}px`,
     top: `${cfg.value.y}px`,
-    background: bg,
-    backdropFilter: cfg.value.solidBackground ? 'none' : 'blur(16px)'
+    backgroundColor: bg,
+    backdropFilter: blur,
+    WebkitBackdropFilter: blur
   };
 });
 
@@ -105,16 +111,18 @@ onUnmounted(stopDrag);
   max-width: min(640px, 90vw);
   padding: 12px 18px;
   border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 14px 36px rgba(0, 0, 0, 0.3);
   cursor: move;
   user-select: none;
   touch-action: none;
+  transition: background-color 0.15s ease;
 }
 
 .desktop-lyric-overlay--locked {
   pointer-events: none;
   border-color: transparent;
+  box-shadow: none;
   cursor: default;
 }
 
@@ -145,7 +153,7 @@ onUnmounted(stopDrag);
 .dl-content {
   text-align: center;
   font-weight: 700;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
 }
 
 .dl-trans {

@@ -96,6 +96,9 @@ const en: TranslationSchema = {
       online: 'Online Match',
       none: 'None'
     },
+    expandLyrics: 'Full Lyrics',
+    collapseLyrics: 'Cover View',
+    moreActions: 'More & Assets',
     noLyrics: 'No lyrics found. Try online match, translate, or upload custom LRC.'
   },
   equalizer: {
@@ -153,9 +156,15 @@ const en: TranslationSchema = {
   },
   settings: {
     title: 'Settings & About',
-    appearanceTitle: 'Appearance & Language',
+    appearanceTitle: 'Appearance, Glass & Backdrop',
     themeLabel: 'Theme Mode',
     languageLabel: 'Display Language',
+    uiBgColorLabel: 'Backdrop Base Color',
+    uiGlassOpacityLabel: 'Glass Opacity',
+    uiGlassBlurLabel: 'Glass Blur Radius',
+    albumBackdropLabel: 'Dynamic Album Cover Diffused Backdrop',
+    resetAppearanceBtn: 'Reset Appearance',
+    previewLabel: 'Live Preview',
     apiTitle: 'Online Lyrics & Cover Service',
     apiDesc: 'Proxies NetEase Cloud Music via Cloudflare Pages Function (/api/netease) by default, or enter a custom endpoint.',
     apiPlaceholder: 'e.g. /api/netease or custom proxy URL',
