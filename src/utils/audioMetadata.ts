@@ -10,7 +10,7 @@ export interface ParsedAudioMetadata {
   durationHint?: number;
 }
 
-const MAX_HEADER_BYTES = 4 * 1024 * 1024; // Read at most first 4MB for tags/covers
+const MAX_HEADER_BYTES = 12 * 1024 * 1024; // Support high-res embedded covers up to 12MB
 
 function readUint32BE(view: DataView, offset: number): number {
   return view.getUint32(offset, false);
@@ -33,10 +33,7 @@ function decodeId3Text(bytes: Uint8Array): string {
   if (bytes.length === 0) return '';
   const enc = bytes[0];
   const payload = bytes.subarray(1);
-  if (enc === 0) {
-    return decodeTextAuto(payload).replace(/\0+$/, '').trim();
-  }
-  if (enc === 1) {
+  if (enc === 0 || enc === 1) {
     return decodeTextAuto(payload).replace(/\0+$/, '').trim();
   }
   if (enc === 2) {
@@ -48,7 +45,7 @@ function decodeId3Text(bytes: Uint8Array): string {
 function parseFlacPictureBlock(bytes: Uint8Array): Blob | undefined {
   if (bytes.length < 32) return undefined;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let pos = 4; // skip picture type
+  let pos = 4;
   const mimeLen = readUint32BE(view, pos);
   pos += 4;
   if (pos + mimeLen + 4 > bytes.length) return undefined;
@@ -57,7 +54,7 @@ function parseFlacPictureBlock(bytes: Uint8Array): Blob | undefined {
   const descLen = readUint32BE(view, pos);
   pos += 4 + descLen;
   if (pos + 20 > bytes.length) return undefined;
-  pos += 16; // width, height, depth, colors
+  pos += 16;
   const dataLen = readUint32BE(view, pos);
   pos += 4;
   if (dataLen <= 0 || pos + dataLen > bytes.length) return undefined;
@@ -98,8 +95,12 @@ function parseVorbisCommentBlock(bytes: Uint8Array, meta: ParsedAudioMetadata): 
     if (key === 'TITLE' && !meta.title) meta.title = val;
     else if (key === 'ARTIST' && !meta.artist) meta.artist = val;
     else if (key === 'ALBUM' && !meta.album) meta.album = val;
-    else if ((key === 'LYRICS' || key === 'UNSYNCEDLYRICS') && !meta.lyrics) meta.lyrics = val;
-    else if (key === 'METADATA_BLOCK_PICTURE' && !meta.coverBlob) {
+    else if (
+      (key === 'LYRICS' || key === 'UNSYNCEDLYRICS' || key === 'SYNCEDLYRICS' || key === 'LRC') &&
+      !meta.lyrics
+    ) {
+      meta.lyrics = val;
+    } else if (key === 'METADATA_BLOCK_PICTURE' && !meta.coverBlob) {
       try {
         const picBytes = base64ToUint8Array(val);
         meta.coverBlob = parseFlacPictureBlock(picBytes);
@@ -114,10 +115,10 @@ function parseFlac(bytes: Uint8Array): ParsedAudioMetadata {
   const meta: ParsedAudioMetadata = {};
   if (
     bytes.length < 8 ||
-    bytes[0] !== 0x66 || // f
-    bytes[1] !== 0x4c || // L
-    bytes[2] !== 0x61 || // a
-    bytes[3] !== 0x43    // C
+    bytes[0] !== 0x66 ||
+    bytes[1] !== 0x4c ||
+    bytes[2] !== 0x61 ||
+    bytes[3] !== 0x43
   ) {
     return meta;
   }
@@ -133,10 +134,9 @@ function parseFlac(bytes: Uint8Array): ParsedAudioMetadata {
     const block = bytes.subarray(pos, pos + blockLen);
 
     if (blockType === 0 && block.length >= 18) {
-      // STREAMINFO duration
       const sampleRate = (block[10] << 12) | (block[11] << 4) | (block[12] >> 4);
       const totalSamples =
-        ((block[13] & 0x0f) * 0x1_0000_0000) +
+        (block[13] & 0x0f) * 0x1_0000_0000 +
         (block[14] << 24) +
         (block[15] << 16) +
         (block[16] << 8) +
@@ -156,30 +156,36 @@ function parseFlac(bytes: Uint8Array): ParsedAudioMetadata {
   return meta;
 }
 
-function parseOggOpusOrVorbis(bytes: Uint8Array): ParsedAudioMetadata {
+function parseOggOpusOrVorbis(bytes: Uint8Array): { meta: ParsedAudioMetadata; headerComplete: boolean } {
   const meta: ParsedAudioMetadata = {};
   let pos = 0;
   const packetBuffers: Uint8Array[] = [];
   let currentPacket: Uint8Array[] = [];
+  let reachedTruncatedPage = false;
 
-  // Collect first 3 Ogg packets (OpusHead + OpusTags)
-  while (pos + 27 <= bytes.length && packetBuffers.length < 3) {
+  while (pos + 27 <= bytes.length && packetBuffers.length < 2) {
     if (
-      bytes[pos] !== 0x4f || // O
-      bytes[pos + 1] !== 0x67 || // g
-      bytes[pos + 2] !== 0x67 || // g
-      bytes[pos + 3] !== 0x53 // S
+      bytes[pos] !== 0x4f ||
+      bytes[pos + 1] !== 0x67 ||
+      bytes[pos + 2] !== 0x67 ||
+      bytes[pos + 3] !== 0x53
     ) {
       break;
     }
     const pageSegments = bytes[pos + 26];
-    if (pos + 27 + pageSegments > bytes.length) break;
+    if (pos + 27 + pageSegments > bytes.length) {
+      reachedTruncatedPage = true;
+      break;
+    }
     const segTable = bytes.subarray(pos + 27, pos + 27 + pageSegments);
     let dataOffset = pos + 27 + pageSegments;
 
     for (let i = 0; i < pageSegments; i++) {
       const segLen = segTable[i];
-      if (dataOffset + segLen > bytes.length) break;
+      if (dataOffset + segLen > bytes.length) {
+        reachedTruncatedPage = true;
+        break;
+      }
       currentPacket.push(bytes.subarray(dataOffset, dataOffset + segLen));
       dataOffset += segLen;
       if (segLen < 255) {
@@ -194,6 +200,7 @@ function parseOggOpusOrVorbis(bytes: Uint8Array): ParsedAudioMetadata {
         currentPacket = [];
       }
     }
+    if (reachedTruncatedPage) break;
     pos = dataOffset;
   }
 
@@ -201,21 +208,26 @@ function parseOggOpusOrVorbis(bytes: Uint8Array): ParsedAudioMetadata {
     const magic8 = new TextDecoder('ascii').decode(pkt.subarray(0, 8));
     if (magic8 === 'OpusTags') {
       parseVorbisCommentBlock(pkt.subarray(8), meta);
-    } else if (pkt.length > 7 && new TextDecoder('ascii').decode(pkt.subarray(1, 7)) === 'vorbis' && pkt[0] === 3) {
+    } else if (
+      pkt.length > 7 &&
+      new TextDecoder('ascii').decode(pkt.subarray(1, 7)) === 'vorbis' &&
+      pkt[0] === 3
+    ) {
       parseVorbisCommentBlock(pkt.subarray(7), meta);
     }
   }
 
-  return meta;
+  const headerComplete = packetBuffers.length >= 2 || (!reachedTruncatedPage && bytes.length > 0 && pos >= bytes.length);
+  return { meta, headerComplete };
 }
 
 function parseId3v2(bytes: Uint8Array, startOffset = 0): ParsedAudioMetadata {
   const meta: ParsedAudioMetadata = {};
   if (
     startOffset + 10 > bytes.length ||
-    bytes[startOffset] !== 0x49 || // I
-    bytes[startOffset + 1] !== 0x44 || // D
-    bytes[startOffset + 2] !== 0x33 // 3
+    bytes[startOffset] !== 0x49 ||
+    bytes[startOffset + 1] !== 0x44 ||
+    bytes[startOffset + 2] !== 0x33
   ) {
     return meta;
   }
@@ -227,7 +239,6 @@ function parseId3v2(bytes: Uint8Array, startOffset = 0): ParsedAudioMetadata {
   let pos = startOffset + 10;
 
   if ((flags & 0x40) !== 0 && pos + 4 <= end) {
-    // Skip extended header
     const extSize =
       version === 4
         ? readSyncSafeInt(bytes, pos)
@@ -249,7 +260,7 @@ function parseId3v2(bytes: Uint8Array, startOffset = 0): ParsedAudioMetadata {
     else if (frameId === 'TALB' && !meta.album) meta.album = decodeId3Text(frameData);
     else if (frameId === 'USLT' && !meta.lyrics && frameData.length > 4) {
       const enc = frameData[0];
-      let textStart = 4; // encoding(1) + lang(3)
+      let textStart = 4;
       if (enc === 1 || enc === 2) {
         while (textStart + 1 < frameData.length && !(frameData[textStart] === 0 && frameData[textStart + 1] === 0)) {
           textStart += 2;
@@ -270,7 +281,7 @@ function parseId3v2(bytes: Uint8Array, startOffset = 0): ParsedAudioMetadata {
       let p = 1;
       while (p < frameData.length && frameData[p] !== 0) p++;
       const mime = new TextDecoder('ascii').decode(frameData.subarray(1, p)) || 'image/jpeg';
-      p += 2; // null + pictureType
+      p += 2;
       if (enc === 1 || enc === 2) {
         while (p + 1 < frameData.length && !(frameData[p] === 0 && frameData[p + 1] === 0)) p += 2;
         p += 2;
@@ -312,9 +323,8 @@ function parseMp4Ilst(bytes: Uint8Array): ParsedAudioMetadata {
       if (type === 'moov' || type === 'udta' || type === 'ilst') {
         walk(payloadStart, boxEnd);
       } else if (type === 'meta') {
-        walk(payloadStart + 4, boxEnd); // FullBox version+flags = 4 bytes
+        walk(payloadStart + 4, boxEnd);
       } else if (type === '\xa9nam' || type === '\xa9ART' || type === '\xa9alb' || type === '\xa9lyr' || type === 'covr') {
-        // Find nested 'data' atom
         let dPos = payloadStart;
         while (dPos + 16 <= boxEnd) {
           const dSize = readUint32BE(view, dPos);
@@ -415,24 +425,59 @@ export function isSupportedAudioFile(fileName: string): boolean {
 
 export function parseAudioMetadataFromBytes(bytes: Uint8Array, format: AudioFormat): ParsedAudioMetadata {
   if (format === 'flac') return parseFlac(bytes);
-  if (format === 'opus' || format === 'ogg') return parseOggOpusOrVorbis(bytes);
+  if (format === 'opus' || format === 'ogg') return parseOggOpusOrVorbis(bytes).meta;
   if (format === 'mp3') return parseId3v2(bytes, 0);
   if (format === 'm4a') return parseMp4Ilst(bytes);
   if (format === 'wav') return parseWav(bytes);
   return {};
 }
 
-export async function extractAudioMetadata(file: Blob, format: AudioFormat): Promise<ParsedAudioMetadata> {
+async function readSliceAsUint8Array(file: Blob, start: number, end: number): Promise<Uint8Array> {
+  const slice = file.slice(start, end);
+  if (typeof slice.arrayBuffer === 'function') {
+    return new Uint8Array(await slice.arrayBuffer());
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(slice);
+  });
+}
+
+/**
+ * Extract metadata progressively so normal files only read 512KB while tracks with
+ * huge embedded pictures (e.g. >4MB OpusTags) expand smoothly up to 12MB.
+ */
+export async function extractAudioMetadata(
+  file: Blob,
+  format: AudioFormat,
+  maxBytes = MAX_HEADER_BYTES
+): Promise<ParsedAudioMetadata> {
   try {
-    const sliceLen = Math.min(file.size, MAX_HEADER_BYTES);
-    const buffer = await file.slice(0, sliceLen).arrayBuffer();
-    const bytes = new Uint8Array(buffer);
+    if (format === 'opus' || format === 'ogg') {
+      const tiers = [512 * 1024, 5 * 1024 * 1024, maxBytes].filter((n, idx, arr) => {
+        const clamped = Math.min(file.size, n);
+        return idx === 0 || clamped > Math.min(file.size, arr[idx - 1]);
+      });
+
+      for (const cap of tiers) {
+        const sliceLen = Math.min(file.size, cap);
+        const bytes = await readSliceAsUint8Array(file, 0, sliceLen);
+        const { meta, headerComplete } = parseOggOpusOrVorbis(bytes);
+        if (headerComplete || sliceLen >= file.size || cap >= maxBytes) {
+          return meta;
+        }
+      }
+    }
+
+    const sliceLen = Math.min(file.size, Math.min(maxBytes, 4 * 1024 * 1024));
+    const bytes = await readSliceAsUint8Array(file, 0, sliceLen);
     const parsed = parseAudioMetadataFromBytes(bytes, format);
-    if (format === 'm4a' && !parsed.title && !parsed.coverBlob && file.size > MAX_HEADER_BYTES) {
-      // M4A moov atom may sit at the tail of the file
-      const tailStart = Math.max(0, file.size - MAX_HEADER_BYTES);
-      const tailBuf = await file.slice(tailStart, file.size).arrayBuffer();
-      const tailParsed = parseMp4Ilst(new Uint8Array(tailBuf));
+    if (format === 'm4a' && !parsed.title && !parsed.coverBlob && file.size > sliceLen) {
+      const tailStart = Math.max(0, file.size - sliceLen);
+      const tailBytes = await readSliceAsUint8Array(file, tailStart, file.size);
+      const tailParsed = parseMp4Ilst(tailBytes);
       return {
         title: parsed.title || tailParsed.title,
         artist: parsed.artist || tailParsed.artist,

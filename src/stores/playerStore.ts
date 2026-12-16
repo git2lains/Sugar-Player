@@ -13,12 +13,15 @@ import { findActiveLyricIndex } from '@/utils/lrcParser';
 import { unbiasedShuffle } from '@/utils/shuffle';
 import { audioEngine } from '@/services/audioEngine';
 import { resolveCoverForTrack, saveCustomCover } from '@/services/coverService';
+import { hydrateTrackMetadataOnDemand } from '@/services/folderScanner';
 import {
+  fetchNeteaseLyrics,
   resolveLyricsForTrack,
   saveCustomLyrics,
   translateAndCacheLyrics
 } from '@/services/lyricsService';
 import {
+  idbSet,
   loadArtistCache,
   loadPlaylistsFromCache,
   loadTracksFromCache,
@@ -26,6 +29,7 @@ import {
   savePlaylistsToCache,
   saveTracksToCache
 } from '@/services/storage';
+import { mergeTranslatedLyrics, parseLrc } from '@/utils/lrcParser';
 import { useSettingsStore } from './settingsStore';
 
 export type ActiveTab = 'library' | 'artists' | 'playlists' | 'equalizer' | 'settings';
@@ -108,6 +112,9 @@ export const usePlayerStore = defineStore('player', {
       ]);
       this.tracks = tracks;
       this.artistCache = artists.length > 0 ? artists : buildArtistCacheEntries(tracks);
+      if (tracks.length > 0 && artists.length === 0) {
+        void saveArtistCache(this.artistCache);
+      }
       this.playlists = playlists;
       this.queueTrackIds = tracks.map((t) => t.id);
       this.originalQueueIds = this.queueTrackIds.slice();
@@ -136,6 +143,7 @@ export const usePlayerStore = defineStore('player', {
         onOverlayEvent: (action) => {
           const settings = useSettingsStore();
           if (action === 'locked') settings.updateDesktopLyric({ locked: true });
+          else if (action === 'unlocked') settings.updateDesktopLyric({ locked: false });
           else if (action === 'closed') settings.updateDesktopLyric({ enabled: false });
         },
         onError: (msg) => {
@@ -223,21 +231,71 @@ export const usePlayerStore = defineStore('player', {
     async refreshTrackAssets(track: Track): Promise<void> {
       const settings = useSettingsStore();
 
-      // Revoke old blob URL if needed
+      // Lazily extract full embedded lyrics & cover (supports >4MB OpusTags and Android nativeUri)
+      const hydrated = await hydrateTrackMetadataOnDemand(track);
+      if (
+        hydrated.embeddedLyrics !== track.embeddedLyrics ||
+        hydrated.hasEmbeddedCover !== track.hasEmbeddedCover
+      ) {
+        const idx = this.tracks.findIndex((t) => t.id === track.id);
+        if (idx >= 0) {
+          this.tracks[idx] = hydrated;
+          void saveTracksToCache(this.tracks);
+        }
+      }
+
       if (this.currentCover.revokeOnUnmount && this.currentCover.url) {
         URL.revokeObjectURL(this.currentCover.url);
       }
 
       const [coverRes, lyricRes] = await Promise.all([
-        resolveCoverForTrack(track, settings.neteaseApiBase),
-        resolveLyricsForTrack(track, settings.neteaseApiBase)
+        resolveCoverForTrack(hydrated, settings.neteaseApiBase),
+        resolveLyricsForTrack(hydrated, settings.neteaseApiBase)
       ]);
 
-      if (this.currentTrackId === track.id) {
+      if (this.currentTrackId === hydrated.id) {
         this.currentCover = coverRes;
         this.currentLyrics = lyricRes;
         audioEngine.updateCoverForSystemMedia(coverRes.url);
-        this.syncSystemLyric();
+        this.syncSystemLyric(true);
+      }
+    },
+
+    async rematchOnlineLyrics(): Promise<void> {
+      if (!this.currentTrack) return;
+      const settings = useSettingsStore();
+      this.isTranslatingLyrics = true;
+      try {
+        const res = await fetchNeteaseLyrics(
+          this.currentTrack.title,
+          this.currentTrack.artist,
+          settings.neteaseApiBase
+        );
+        if (!res || !res.lrc) {
+          this.showToast('未匹配到在线歌词');
+          return;
+        }
+        await idbSet('online_lyrics_cache', this.currentTrack.id, {
+          rawLrc: res.lrc,
+          tlyric: res.tlyric,
+          neteaseId: res.neteaseId,
+          updatedAt: Date.now()
+        });
+        if (res.tlyric) {
+          await idbSet('lyrics_translation_cache', this.currentTrack.id, res.tlyric);
+        }
+        const baseLines = parseLrc(res.lrc);
+        const lines = res.tlyric ? mergeTranslatedLyrics(baseLines, res.tlyric) : baseLines;
+        this.currentLyrics = {
+          source: 'online',
+          rawLrc: res.lrc,
+          lines,
+          hasTranslation: lines.some((l) => Boolean(l.translation)),
+          neteaseId: res.neteaseId
+        };
+        this.syncSystemLyric(true);
+      } finally {
+        this.isTranslatingLyrics = false;
       }
     },
 

@@ -69,7 +69,22 @@
             :class="{ 'salt-lyrics-scroll--desktop-side': !showFullLyrics }"
           >
             <div v-if="player.currentLyrics.lines.length === 0" class="salt-no-lyrics">
-              {{ t.player.noLyrics }}
+              <p>{{ t.player.noLyrics }}</p>
+              <div class="salt-empty-lyric-actions">
+                <button
+                  class="salt-pill-btn"
+                  :disabled="player.isTranslatingLyrics"
+                  @click="player.rematchOnlineLyrics()"
+                >
+                  <SugarIcon name="search" :size="14" />
+                  <span>{{ player.isTranslatingLyrics ? t.player.translating : t.player.onlineMatchLyrics }}</span>
+                </button>
+                <label class="salt-pill-btn">
+                  <SugarIcon name="text" :size="14" />
+                  <span>{{ t.player.editCustomLyric }}</span>
+                  <input type="file" accept=".lrc,.txt" hidden @change="onUploadLrc" />
+                </label>
+              </div>
             </div>
             <div
               v-for="(line, idx) in player.currentLyrics.lines"
@@ -82,9 +97,35 @@
               <div v-if="line.translation" class="salt-lyric-trans">{{ line.translation }}</div>
             </div>
 
-            <div v-if="player.currentLyrics.source !== 'none'" class="salt-lyric-source">
-              <SugarIcon name="lyrics" :size="13" />
-              <span>{{ t.player.sources[player.currentLyrics.source] }}</span>
+            <div v-if="player.currentLyrics.lines.length > 0" class="salt-lyric-toolbar">
+              <span v-if="player.currentLyrics.source !== 'none'" class="salt-lyric-source">
+                <SugarIcon name="lyrics" :size="13" />
+                <span>{{ t.player.sources[player.currentLyrics.source] }}</span>
+              </span>
+              <button
+                class="salt-pill-btn"
+                :disabled="player.isTranslatingLyrics"
+                @click="player.translateCurrentLyrics()"
+              >
+                <SugarIcon name="translate" :size="13" />
+                <span>
+                  {{
+                    player.isTranslatingLyrics
+                      ? t.player.translating
+                      : player.currentLyrics.hasTranslation
+                        ? t.player.translated
+                        : t.player.translateLyrics
+                  }}
+                </span>
+              </button>
+              <button
+                class="salt-pill-btn"
+                :disabled="player.isTranslatingLyrics"
+                @click="player.rematchOnlineLyrics()"
+              >
+                <SugarIcon name="search" :size="13" />
+                <span>{{ t.player.onlineMatchLyrics }}</span>
+              </button>
             </div>
           </div>
         </div>
@@ -509,19 +550,54 @@ async function onUploadLrc(e: Event) {
   margin-top: 4px;
 }
 
+.salt-lyric-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 .salt-lyric-source {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-top: 10px;
   font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.52);
+  color: rgba(255, 255, 255, 0.56);
   letter-spacing: 0.04em;
+  margin-right: 4px;
+}
+
+.salt-empty-lyric-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.salt-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(16px);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.18s ease;
+}
+
+.salt-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
 }
 
 .salt-no-lyrics {
   margin: auto;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(255, 255, 255, 0.65);
   text-align: center;
 }
 

@@ -41,6 +41,23 @@ const showBanner = computed(() => {
 
 onMounted(async () => {
   permInfo.value = await checkPlatformPermissions();
+  // Silently restore Web File handles if directory permission is already granted
+  if (permInfo.value.platform === 'web' && permInfo.value.granted && player.tracks.length > 0) {
+    const handle = await getLastDirectoryHandle();
+    if (handle) {
+      const res = await scanFromSavedDirectoryHandle(handle).catch(() => null);
+      if (res && res.tracks.length > 0) {
+        await player.mergeImportedTracks(res.tracks);
+      }
+    }
+  }
+  // Only auto-scan on Android when library cache is empty and permission is granted
+  if (permInfo.value.platform === 'android' && permInfo.value.granted && player.tracks.length === 0) {
+    const res = await scanNativeMobileLibrary().catch(() => null);
+    if (res && res.tracks.length > 0) {
+      await player.mergeImportedTracks(res.tracks);
+    }
+  }
 });
 
 async function handleGrantOrRestore() {
@@ -48,9 +65,11 @@ async function handleGrantOrRestore() {
   if (!ok) return;
 
   if (permInfo.value?.platform === 'android') {
-    const res = await scanNativeMobileLibrary();
-    if (res.tracks.length > 0) {
-      await player.mergeImportedTracks(res.tracks);
+    if (player.tracks.length === 0) {
+      const res = await scanNativeMobileLibrary();
+      if (res.tracks.length > 0) {
+        await player.mergeImportedTracks(res.tracks);
+      }
     }
   } else if (permInfo.value?.canRestoreWebHandle) {
     const handle = await getLastDirectoryHandle();

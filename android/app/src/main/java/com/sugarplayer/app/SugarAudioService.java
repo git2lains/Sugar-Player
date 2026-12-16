@@ -13,21 +13,28 @@ import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.IBinder;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.view.KeyEvent;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 public class SugarAudioService extends Service {
     public static final String CHANNEL_ID = "sugar_player_playback";
     public static final int NOTIFICATION_ID = 1001;
 
+    public static final String ACTION_UNLOCK_LYRICS = "com.sugarplayer.app.ACTION_UNLOCK_LYRICS";
     public static final String ACTION_PLAY_PAUSE = "com.sugarplayer.app.ACTION_PLAY_PAUSE";
     public static final String ACTION_NEXT = "com.sugarplayer.app.ACTION_NEXT";
     public static final String ACTION_PREV = "com.sugarplayer.app.ACTION_PREV";
+    public static final String ACTION_EXIT_APP = "com.sugarplayer.app.ACTION_EXIT_APP";
     public static final String ACTION_UPDATE_LYRIC_CONFIG = "com.sugarplayer.app.ACTION_UPDATE_LYRIC_CONFIG";
+
+    private static final String CUSTOM_UNLOCK_LYRICS = "sugar_unlock_lyrics";
+    private static final String CUSTOM_EXIT_APP = "sugar_exit_app";
 
     private MediaSession mediaSession;
     private SugarDesktopLyricOverlay desktopOverlay;
@@ -68,6 +75,11 @@ public class SugarAudioService extends Service {
             }
 
             @Override
+            public void onUnlockedFromOverlay() {
+                if (overlayListener != null) overlayListener.onUnlockedFromOverlay();
+            }
+
+            @Override
             public void onClosedFromOverlay() {
                 if (overlayListener != null) overlayListener.onClosedFromOverlay();
             }
@@ -81,7 +93,7 @@ public class SugarAudioService extends Service {
                 "Sugar Player Playback",
                 NotificationManager.IMPORTANCE_LOW
             );
-            channel.setDescription("Media playback controls and lock-screen cover");
+            channel.setDescription("Media playback controls, unlock lyrics, and lock-screen artwork");
             channel.setShowBadge(false);
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) {
@@ -122,6 +134,15 @@ public class SugarAudioService extends Service {
             }
 
             @Override
+            public void onCustomAction(@NonNull String action, @Nullable Bundle extras) {
+                if (CUSTOM_UNLOCK_LYRICS.equals(action)) {
+                    handleUnlockLyrics();
+                } else if (CUSTOM_EXIT_APP.equals(action)) {
+                    handleExitApplication();
+                }
+            }
+
+            @Override
             public boolean onMediaButtonEvent(Intent mediaButtonIntent) {
                 KeyEvent keyEvent = mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
                 if (keyEvent != null && keyEvent.getAction() == KeyEvent.ACTION_DOWN) {
@@ -143,6 +164,34 @@ public class SugarAudioService extends Service {
         mediaSession.setActive(true);
     }
 
+    private void handleUnlockLyrics() {
+        if (desktopOverlay != null) {
+            desktopOverlay.unlockFromNotification();
+        }
+    }
+
+    private void handleExitApplication() {
+        if (commandCallback != null) {
+            commandCallback.onCommand("pause", 0);
+        }
+        if (desktopOverlay != null) {
+            desktopOverlay.detach();
+        }
+        if (mediaSession != null) {
+            mediaSession.setActive(false);
+            mediaSession.release();
+            mediaSession = null;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        } else {
+            stopForeground(true);
+        }
+        foregroundStarted = false;
+        stopSelf();
+        MainActivity.exitApplication();
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null) {
@@ -151,7 +200,13 @@ public class SugarAudioService extends Service {
         }
 
         String act = intent.getAction();
-        if (ACTION_PLAY_PAUSE.equals(act)) {
+        if (ACTION_UNLOCK_LYRICS.equals(act)) {
+            handleUnlockLyrics();
+            return START_STICKY;
+        } else if (ACTION_EXIT_APP.equals(act)) {
+            handleExitApplication();
+            return START_NOT_STICKY;
+        } else if (ACTION_PLAY_PAUSE.equals(act)) {
             if (commandCallback != null) commandCallback.onCommand("toggle", 0);
             return START_STICKY;
         } else if (ACTION_NEXT.equals(act)) {
@@ -271,16 +326,32 @@ public class SugarAudioService extends Service {
             | PlaybackState.ACTION_SKIP_TO_PREVIOUS
             | PlaybackState.ACTION_SEEK_TO;
 
-        PlaybackState state = new PlaybackState.Builder()
+        PlaybackState.Builder stateBuilder = new PlaybackState.Builder()
             .setActions(actions)
             .setState(
                 isPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
                 positionMs,
                 isPlaying ? 1.0f : 0.0f,
                 SystemClock.elapsedRealtime()
-            )
-            .build();
-        mediaSession.setPlaybackState(state);
+            );
+
+        // Android 13+ SystemUI MediaStyle custom slots: Unlock Lyrics (left of prev) & Exit (right of next)
+        stateBuilder.addCustomAction(
+            new PlaybackState.CustomAction.Builder(
+                CUSTOM_UNLOCK_LYRICS,
+                "Unlock Lyrics",
+                R.drawable.ic_media_unlock
+            ).build()
+        );
+        stateBuilder.addCustomAction(
+            new PlaybackState.CustomAction.Builder(
+                CUSTOM_EXIT_APP,
+                "Exit",
+                R.drawable.ic_media_close
+            ).build()
+        );
+
+        mediaSession.setPlaybackState(stateBuilder.build());
     }
 
     @SuppressWarnings("deprecation")
@@ -293,6 +364,10 @@ public class SugarAudioService extends Service {
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
         );
 
+        PendingIntent unlockIntent = PendingIntent.getService(
+            this, 4, new Intent(this, SugarAudioService.class).setAction(ACTION_UNLOCK_LYRICS),
+            PendingIntent.FLAG_IMMUTABLE
+        );
         PendingIntent prevIntent = PendingIntent.getService(
             this, 1, new Intent(this, SugarAudioService.class).setAction(ACTION_PREV),
             PendingIntent.FLAG_IMMUTABLE
@@ -305,13 +380,23 @@ public class SugarAudioService extends Service {
             this, 3, new Intent(this, SugarAudioService.class).setAction(ACTION_NEXT),
             PendingIntent.FLAG_IMMUTABLE
         );
+        PendingIntent exitIntent = PendingIntent.getService(
+            this, 5, new Intent(this, SugarAudioService.class).setAction(ACTION_EXIT_APP),
+            PendingIntent.FLAG_IMMUTABLE
+        );
 
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
             ? new Notification.Builder(this, CHANNEL_ID)
             : new Notification.Builder(this);
 
+        Notification.Action unlockAction = new Notification.Action.Builder(
+            Icon.createWithResource(this, R.drawable.ic_media_unlock),
+            "Unlock",
+            unlockIntent
+        ).build();
+
         Notification.Action prevAction = new Notification.Action.Builder(
-            Icon.createWithResource(this, android.R.drawable.ic_media_previous),
+            Icon.createWithResource(this, R.drawable.ic_media_prev),
             "Previous",
             prevIntent
         ).build();
@@ -319,33 +404,42 @@ public class SugarAudioService extends Service {
         Notification.Action toggleAction = new Notification.Action.Builder(
             Icon.createWithResource(
                 this,
-                isPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play
+                isPlaying ? R.drawable.ic_media_pause : R.drawable.ic_media_play
             ),
             isPlaying ? "Pause" : "Play",
             toggleIntent
         ).build();
 
         Notification.Action nextAction = new Notification.Action.Builder(
-            Icon.createWithResource(this, android.R.drawable.ic_media_next),
+            Icon.createWithResource(this, R.drawable.ic_media_next),
             "Next",
             nextIntent
         ).build();
 
+        Notification.Action exitAction = new Notification.Action.Builder(
+            Icon.createWithResource(this, R.drawable.ic_media_close),
+            "Exit",
+            exitIntent
+        ).build();
+
         Notification.MediaStyle mediaStyle = new Notification.MediaStyle()
             .setMediaSession(mediaSession.getSessionToken())
-            .setShowActionsInCompactView(0, 1, 2);
+            .setShowActionsInCompactView(1, 2, 3);
 
+        // Action order: [0: Unlock] [1: Prev] [2: Play/Pause] [3: Next] [4: Exit X]
         builder
             .setContentTitle(currentTitle)
             .setContentText(currentArtist)
             .setSubText(currentAlbum)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setSmallIcon(R.drawable.ic_music_note)
             .setContentIntent(contentIntent)
             .setOngoing(isPlaying)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(unlockAction)
             .addAction(prevAction)
             .addAction(toggleAction)
             .addAction(nextAction)
+            .addAction(exitAction)
             .setStyle(mediaStyle);
 
         if (currentCover != null) {

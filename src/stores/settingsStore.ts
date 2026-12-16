@@ -26,9 +26,9 @@ const DEFAULT_DESKTOP_LYRIC: DesktopLyricConfig = {
 
 function defaultUiAppearance(theme: ThemeMode): UiAppearanceConfig {
   return {
-    backgroundColor: theme === 'dark' ? '#0d1522' : '#eef1f6',
-    glassOpacity: theme === 'dark' ? 0.42 : 0.56,
-    glassBlur: 28,
+    backgroundColor: theme === 'dark' ? '#0d1522' : '#e9edf3',
+    glassOpacity: theme === 'dark' ? 0.34 : 0.46,
+    glassBlur: 32,
     albumArtBackdrop: true
   };
 }

@@ -12,7 +12,7 @@ export interface AudioEngineCallbacks {
   onNext: () => void;
   onPrev: () => void;
     onOpusNeedsFfmpeg: (track: Track) => void;
-  onOverlayEvent?: (action: 'locked' | 'closed') => void;
+  onOverlayEvent?: (action: 'locked' | 'unlocked' | 'closed') => void;
   onError: (message: string) => void;
 }
 
@@ -266,7 +266,7 @@ class SugarAudioEngine {
     }).catch(() => {});
 
     SugarNativeAudio.addListener('overlayLyricEvent', (data) => {
-      if (data.action === 'locked' || data.action === 'closed') {
+      if (data.action === 'locked' || data.action === 'unlocked' || data.action === 'closed') {
         this.callbacks?.onOverlayEvent?.(data.action);
       }
     }).catch(() => {});

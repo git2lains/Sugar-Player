@@ -19,6 +19,7 @@ import android.widget.TextView;
 public class SugarDesktopLyricOverlay {
     public interface OverlayListener {
         void onLockedFromOverlay();
+        void onUnlockedFromOverlay();
         void onClosedFromOverlay();
     }
 
@@ -85,6 +86,17 @@ public class SugarDesktopLyricOverlay {
         this.fontSize = Math.max(12, Math.min(40, fontSize));
 
         mainHandler.post(this::applyOnMainThread);
+    }
+
+    public void unlockFromNotification() {
+        this.locked = false;
+        mainHandler.post(() -> {
+            if (enabled && canDrawOverlays()) {
+                if (!isAttached) createAndAttach();
+                refreshAppearance();
+            }
+            if (listener != null) listener.onUnlockedFromOverlay();
+        });
     }
 
     public void updateLyricTextOnly(String lyric, String translation) {

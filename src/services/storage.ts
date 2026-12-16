@@ -1,3 +1,4 @@
+import { toRaw } from 'vue';
 import type {
   AppSettings,
   ArtistCacheEntry,
@@ -44,7 +45,7 @@ const ALL_STORES: StoreName[] = [
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
-// Runtime in-memory map for File objects (survives session while user stays on page)
+// Runtime in-memory map for File objects
 const sessionFileMap = new Map<string, File>();
 
 export function setSessionAudioFile(trackId: string, file: File): void {
@@ -57,6 +58,44 @@ export function getSessionAudioFile(trackId: string): File | undefined {
 
 export function clearSessionAudioFiles(): void {
   sessionFileMap.clear();
+}
+
+/**
+ * Recursively unwrap Vue 3 reactive Proxies into plain structured-cloneable values
+ * while preserving binary Blobs, ArrayBuffers, TypedArrays, Dates, and FileSystemHandles.
+ */
+export function toPlainCloneable<T>(value: T): T {
+  const raw = toRaw(value);
+  if (raw === null || typeof raw !== 'object') {
+    return raw;
+  }
+  const tag = Object.prototype.toString.call(raw);
+  if (
+    raw instanceof Blob ||
+    raw instanceof ArrayBuffer ||
+    ArrayBuffer.isView(raw) ||
+    raw instanceof Date ||
+    tag === '[object Blob]' ||
+    tag === '[object File]' ||
+    tag === '[object ArrayBuffer]' ||
+    tag === '[object Date]'
+  ) {
+    return raw;
+  }
+  // Preserve FileSystemHandle (directory / file handles)
+  if (typeof (raw as { kind?: unknown }).kind === 'string' && typeof (raw as { isSameEntry?: unknown }).isSameEntry === 'function') {
+    return raw;
+  }
+  if (Array.isArray(raw)) {
+    return raw.map((item) => toPlainCloneable(item)) as unknown as T;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (v !== undefined) {
+      out[k] = toPlainCloneable(v);
+    }
+  }
+  return out as T;
 }
 
 export function openDatabase(): Promise<IDBDatabase> {
@@ -89,9 +128,10 @@ export async function idbGet<T>(store: StoreName, key: string): Promise<T | unde
 
 export async function idbSet<T>(store: StoreName, key: string, value: T): Promise<void> {
   const db = await openDatabase();
+  const safeValue = toPlainCloneable(value);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(store, 'readwrite');
-    tx.objectStore(store).put(value, key);
+    tx.objectStore(store).put(safeValue, key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });

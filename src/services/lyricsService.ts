@@ -114,8 +114,9 @@ export async function fetchNeteaseLyrics(
   artist: string,
   apiBase = '/api/netease'
 ): Promise<NeteaseLyricResponse | null> {
+  const cleanTitle = title.replace(/(?:_hires|_H|_L)$/i, '').trim();
   const cleanArtist = artist === 'Unknown Artist' ? '' : artist;
-  const query = `${title} ${cleanArtist}`.trim();
+  const query = `${cleanTitle} ${cleanArtist}`.trim();
   if (!query) return null;
 
   // 1. Try Cloudflare Pages Function / custom proxy endpoint

@@ -11,6 +11,8 @@ import android.os.Build;
 import android.provider.MediaStore;
 import android.provider.Settings;
 
+import android.util.Base64;
+
 import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSArray;
@@ -22,6 +24,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.util.Arrays;
 import java.util.List;
 
@@ -80,6 +84,13 @@ public class SugarNativeAudioPlugin extends Plugin {
             public void onLockedFromOverlay() {
                 JSObject data = new JSObject();
                 data.put("action", "locked");
+                notifyListeners("overlayLyricEvent", data);
+            }
+
+            @Override
+            public void onUnlockedFromOverlay() {
+                JSObject data = new JSObject();
+                data.put("action", "unlocked");
                 notifyListeners("overlayLyricEvent", data);
             }
 
@@ -266,6 +277,36 @@ public class SugarNativeAudioPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("files", files);
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void readTrackHeaderBytes(PluginCall call) {
+        String uriStr = call.getString("uri", "");
+        int maxBytes = call.getInt("maxBytes", 8 * 1024 * 1024);
+        if (uriStr == null || uriStr.isEmpty()) {
+            call.resolve(new JSObject().put("base64", ""));
+            return;
+        }
+        try (InputStream is = getContext().getContentResolver().openInputStream(Uri.parse(uriStr))) {
+            if (is == null) {
+                call.resolve(new JSObject().put("base64", ""));
+                return;
+            }
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int total = 0;
+            while (total < maxBytes) {
+                int toRead = Math.min(buf.length, maxBytes - total);
+                int read = is.read(buf, 0, toRead);
+                if (read == -1) break;
+                baos.write(buf, 0, read);
+                total += read;
+            }
+            String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+            call.resolve(new JSObject().put("base64", b64));
+        } catch (Exception e) {
+            call.resolve(new JSObject().put("base64", ""));
+        }
     }
 
     @PluginMethod

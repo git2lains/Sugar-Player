@@ -1,8 +1,13 @@
 import { Capacitor } from '@capacitor/core';
 import type { Track } from '@/types/music';
 import { parseArtistAndTitleFromFilename, splitArtists } from '@/utils/artistParser';
-import { detectAudioFormat, extractAudioMetadata, isSupportedAudioFile } from '@/utils/audioMetadata';
-import { idbSet, setSessionAudioFile } from './storage';
+import {
+  detectAudioFormat,
+  extractAudioMetadata,
+  isSupportedAudioFile,
+  parseAudioMetadataFromBytes
+} from '@/utils/audioMetadata';
+import { getSessionAudioFile, idbSet, setSessionAudioFile } from './storage';
 import { saveLastDirectoryHandle } from './permissions';
 import SugarNativeAudio from '@/native/sugarNativeAudio';
 
@@ -74,7 +79,9 @@ async function processFileEntries(
 
     // Filename-based artist & title identification (primary rule for Artist categorization)
     const parsedName = parseArtistAndTitleFromFilename(file.name);
-    const meta = await extractAudioMetadata(file, format);
+    // Fast initial header peek (512KB) during folder scan so importing 600+ lossless files stays instant;
+    // tracks with multi-MB embedded covers expand lazily to 12MB upon playback in refreshTrackAssets().
+    const meta = await extractAudioMetadata(file, format, 512 * 1024);
 
     const title = meta.title?.trim() || parsedName.title;
     const artists =
@@ -127,6 +134,7 @@ async function processFileEntries(
 
   return { tracks, hasOpus };
 }
+
 
 async function collectDirectoryRecursive(
   dirHandle: FileSystemDirectoryHandle,
@@ -206,7 +214,7 @@ export async function scanNativeMobileLibrary(): Promise<ScanResult> {
       id: stableTrackId(item.path || item.uri, item.size || 0, 0),
       fileName: item.name,
       relativePath: item.path || item.name,
-      title: item.title || parsedName.title,
+      title: parsedName.title || item.title || item.name,
       artist: artists.join(' / '),
       artists,
       album: item.album || 'Device Music',
@@ -222,3 +230,60 @@ export async function scanNativeMobileLibrary(): Promise<ScanResult> {
 
   return { tracks, hasOpus };
 }
+
+function base64ToUint8(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+/**
+ * Lazily extract full embedded lyrics & high-res cover art (up to 12MB headers)
+ * for both Web File objects and Android/iOS nativeUri tracks on playback.
+ */
+export async function hydrateTrackMetadataOnDemand(track: Track): Promise<Track> {
+  if (track.embeddedLyrics && track.hasEmbeddedCover) {
+    return track;
+  }
+
+  let updated = { ...track };
+  try {
+    const sessionFile = getSessionAudioFile(track.id);
+    if (sessionFile) {
+      const meta = await extractAudioMetadata(sessionFile, track.format, 12 * 1024 * 1024);
+      if (meta.lyrics && !updated.embeddedLyrics) {
+        updated.embeddedLyrics = meta.lyrics;
+      }
+      if (meta.coverBlob && !updated.hasEmbeddedCover) {
+        await idbSet('embedded_covers', track.id, meta.coverBlob);
+        updated.hasEmbeddedCover = true;
+      }
+      return updated;
+    }
+
+    if (track.nativeUri) {
+      const res = await SugarNativeAudio.readTrackHeaderBytes({
+        uri: track.nativeUri,
+        maxBytes: 8 * 1024 * 1024
+      });
+      if (res.base64) {
+        const bytes = base64ToUint8(res.base64);
+        const meta = parseAudioMetadataFromBytes(bytes, track.format);
+        if (meta.lyrics && !updated.embeddedLyrics) {
+          updated.embeddedLyrics = meta.lyrics;
+        }
+        if (meta.coverBlob && !updated.hasEmbeddedCover) {
+          await idbSet('embedded_covers', track.id, meta.coverBlob);
+          updated.hasEmbeddedCover = true;
+        }
+      }
+    }
+  } catch {
+    // Graceful fallback if file permission expired
+  }
+  return updated;
+}
+

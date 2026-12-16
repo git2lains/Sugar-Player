@@ -6,6 +6,7 @@ export interface SugarNativeAudioPlugin {
   checkAudioPermissions(): Promise<{ granted: boolean; status: string }>;
   checkOverlayPermission(): Promise<{ granted: boolean }>;
   requestOverlayPermission(): Promise<{ granted: boolean }>;
+  readTrackHeaderBytes(options: { uri: string; maxBytes?: number }): Promise<{ base64: string }>;
   scanDeviceAudio(): Promise<{
     files: Array<{
       uri: string;
@@ -47,7 +48,7 @@ export interface SugarNativeAudioPlugin {
   addListener(
     eventName: 'mediaCommand' | 'overlayLyricEvent',
     listenerFunc: (data: {
-      action: 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seek' | 'locked' | 'closed';
+      action: 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seek' | 'locked' | 'unlocked' | 'closed';
       position?: number;
     }) => void
   ): Promise<PluginListenerHandle>;
@@ -66,6 +67,9 @@ const SugarNativeAudio = registerPlugin<SugarNativeAudioPlugin>('SugarNativeAudi
     },
     async requestOverlayPermission() {
       return { granted: true };
+    },
+    async readTrackHeaderBytes() {
+      return { base64: '' };
     },
     async scanDeviceAudio() {
       return { files: [] };
