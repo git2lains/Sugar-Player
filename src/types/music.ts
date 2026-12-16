@@ -66,6 +66,8 @@ export interface Track {
   hasEmbeddedCover?: boolean;
   /** Native file URI (for Capacitor mobile devices) */
   nativeUri?: string;
+  /** Native Android album art URI (for MediaStore album thumbnails) */
+  nativeCoverUri?: string;
   /** Cached online NetEase song id */
   neteaseId?: number;
 }

@@ -62,6 +62,7 @@ export const usePlayerStore = defineStore('player', {
       url: ''
     } as CoverResult,
     isTranslatingLyrics: false,
+    lastSyncedLyricKey: '',
     toastMessage: ''
   }),
 
@@ -132,6 +133,11 @@ export const usePlayerStore = defineStore('player', {
         onOpusNeedsFfmpeg: (track) => {
           this.pendingOpusTrack = track;
         },
+        onOverlayEvent: (action) => {
+          const settings = useSettingsStore();
+          if (action === 'locked') settings.updateDesktopLyric({ locked: true });
+          else if (action === 'closed') settings.updateDesktopLyric({ enabled: false });
+        },
         onError: (msg) => {
           this.showToast(msg);
         }
@@ -162,6 +168,19 @@ export const usePlayerStore = defineStore('player', {
         this.queueTrackIds = this.tracks.map((t) => t.id);
         this.originalQueueIds = this.queueTrackIds.slice();
       }
+    },
+
+    async removeTrackFromLibrary(trackId: string): Promise<void> {
+      if (this.currentTrackId === trackId) {
+        audioEngine.pause();
+        this.currentTrackId = null;
+        this.isPlaying = false;
+      }
+      this.tracks = this.tracks.filter((t) => t.id !== trackId);
+      this.queueTrackIds = this.queueTrackIds.filter((id) => id !== trackId);
+      this.originalQueueIds = this.originalQueueIds.filter((id) => id !== trackId);
+      this.artistCache = buildArtistCacheEntries(this.tracks);
+      await Promise.all([saveTracksToCache(this.tracks), saveArtistCache(this.artistCache)]);
     },
 
     async clearLibrary(): Promise<void> {
@@ -222,14 +241,15 @@ export const usePlayerStore = defineStore('player', {
       }
     },
 
-    syncSystemLyric(): void {
+    syncSystemLyric(force = false): void {
       const settings = useSettingsStore();
       const line = this.activeLyricLine;
-      void audioEngine.updateSystemLyric(
-        line?.text || this.currentTrack?.title || '',
-        line?.translation,
-        settings.desktopLyric
-      );
+      const text = line?.text || this.currentTrack?.title || '';
+      const trans = line?.translation;
+      const key = `${text}::${trans || ''}`;
+      if (!force && key === this.lastSyncedLyricKey) return;
+      this.lastSyncedLyricKey = key;
+      void audioEngine.updateSystemLyric(text, trans, settings.desktopLyric);
     },
 
     async togglePlayPause(): Promise<void> {

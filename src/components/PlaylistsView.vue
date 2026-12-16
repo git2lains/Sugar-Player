@@ -10,7 +10,8 @@
           @keyup.enter="handleCreate"
         />
         <button class="glass-btn glass-btn--primary" @click="handleCreate">
-          ＋ {{ t.playlists.createBtn }}
+          <SugarIcon name="plus" :size="14" />
+          <span>{{ t.playlists.createBtn }}</span>
         </button>
       </div>
     </div>
@@ -37,7 +38,7 @@
             :title="t.playlists.deletePlaylist"
             @click.stop="player.deletePlaylist(pl.id)"
           >
-            🗑️
+            <SugarIcon name="trash" :size="15" />
           </button>
         </div>
       </div>
@@ -54,7 +55,8 @@
               class="glass-btn glass-btn--primary"
               @click="player.playTrack(activeTracks[0], activeTracks)"
             >
-              ▶ {{ t.library.playAll }}
+              <SugarIcon name="play" :size="14" />
+              <span>{{ t.library.playAll }}</span>
             </button>
           </div>
         </div>
@@ -82,7 +84,7 @@
               :title="t.library.removeTrack"
               @click.stop="player.removeTrackFromPlaylist(activePlaylist.id, track.id)"
             >
-              ✕
+              <SugarIcon name="close" :size="14" />
             </button>
           </div>
         </div>
@@ -95,6 +97,7 @@
 import { computed, ref } from 'vue';
 import { useI18n } from '@/i18n';
 import { usePlayerStore } from '@/stores/playerStore';
+import SugarIcon from '@/components/SugarIcon.vue';
 
 const { t } = useI18n();
 const player = usePlayerStore();
@@ -240,8 +243,11 @@ async function handleCreate() {
   border-radius: 8px;
   border: 1px solid var(--glass-border);
   background: transparent;
-  color: var(--text-primary);
+  color: var(--text-secondary);
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .empty-card,

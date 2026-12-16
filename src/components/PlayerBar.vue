@@ -3,7 +3,7 @@
     <div class="pb-left" @click="player.showNowPlaying = true">
       <div class="cover-thumb">
         <img v-if="player.currentCover.url" :src="player.currentCover.url" alt="Cover" />
-        <span v-else>🎵</span>
+        <SugarIcon v-else name="music" :size="20" class="cover-fallback-icon" />
       </div>
       <div class="track-info">
         <div class="track-name">{{ player.currentTrack?.title || t.player.noTrack }}</div>
@@ -15,32 +15,37 @@
 
     <div class="pb-center">
       <div class="controls-row">
-        <button class="ctrl-btn" :title="modeLabel" @click="player.cyclePlayMode()">
-          {{ modeIcon }}
+        <button class="ctrl-btn hide-sm" :title="modeLabel" @click="player.cyclePlayMode()">
+          <SugarIcon :name="modeIcon" :size="17" />
         </button>
-        <button class="ctrl-btn" @click="player.playPrev()">⏮</button>
+        <button class="ctrl-btn hide-sm" @click="player.playPrev()">
+          <SugarIcon name="prev" :size="18" />
+        </button>
         <button class="play-btn" @click="player.togglePlayPause()">
-          {{ player.isPlaying ? '⏸' : '▶' }}
+          <SugarIcon :name="player.isPlaying ? 'pause' : 'play'" :size="19" />
         </button>
-        <button class="ctrl-btn" @click="player.playNext()">⏭</button>
+        <button class="ctrl-btn hide-sm" @click="player.playNext()">
+          <SugarIcon name="next" :size="18" />
+        </button>
         <button
-          class="ctrl-btn"
+          class="ctrl-btn hide-sm"
           :class="{ 'ctrl-btn--active': settings.desktopLyric.enabled }"
           :title="t.player.desktopLyrics"
           @click="toggleDesktopLyrics"
         >
-          词
+          <SugarIcon name="lyrics" :size="17" />
         </button>
         <button
           v-if="settings.desktopLyric.enabled && settings.desktopLyric.locked"
           class="glass-btn unlock-pill"
           @click="settings.updateDesktopLyric({ locked: false })"
         >
-          🔓 {{ t.player.unlockLyrics }}
+          <SugarIcon name="unlock" :size="13" />
+          <span class="hide-sm">{{ t.player.unlockLyrics }}</span>
         </button>
       </div>
 
-      <div class="progress-row">
+      <div class="progress-row hide-sm">
         <span class="time-text">{{ fmt(player.currentTime) }}</span>
         <input
           type="range"
@@ -57,7 +62,7 @@
 
     <div class="pb-right">
       <div class="vol-wrap hide-sm">
-        <span>🔊</span>
+        <SugarIcon name="volume" :size="16" class="vol-icon" />
         <input
           type="range"
           min="0"
@@ -68,11 +73,11 @@
         />
       </div>
       <button
-        class="glass-btn"
+        class="ctrl-btn"
         :title="t.player.queueTitle"
         @click="player.showQueueDrawer = !player.showQueueDrawer"
       >
-        📜 <span class="hide-sm">{{ player.queueTracks.length }}</span>
+        <SugarIcon name="queue" :size="19" />
       </button>
     </div>
   </footer>
@@ -83,21 +88,22 @@ import { computed } from 'vue';
 import { useI18n } from '@/i18n';
 import { usePlayerStore } from '@/stores/playerStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import SugarIcon from '@/components/SugarIcon.vue';
 
 const { t } = useI18n();
 const player = usePlayerStore();
 const settings = useSettingsStore();
 
-const modeIcon = computed(() => {
+const modeIcon = computed<'repeat-all' | 'stop-end' | 'shuffle' | 'repeat-one'>(() => {
   switch (player.playMode) {
     case 'list_loop':
-      return '🔁';
+      return 'repeat-all';
     case 'no_loop':
-      return '⏹️';
+      return 'stop-end';
     case 'random':
-      return '🔀';
+      return 'shuffle';
     case 'single_loop':
-      return '🔂';
+      return 'repeat-one';
   }
 });
 
@@ -129,20 +135,20 @@ function toggleDesktopLyrics() {
   grid-template-columns: 1fr 1.6fr 1fr;
   align-items: center;
   gap: 14px;
-  padding: 10px 18px;
+  padding: 9px 16px;
 }
 
 .pb-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
   min-width: 0;
   cursor: pointer;
 }
 
 .cover-thumb {
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   border-radius: 12px;
   background: var(--accent-soft);
   display: flex;
@@ -157,6 +163,10 @@ function toggleDesktopLyrics() {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.cover-fallback-icon {
+  color: var(--text-secondary);
 }
 
 .track-info {
@@ -200,10 +210,10 @@ function toggleDesktopLyrics() {
   background: transparent;
   color: var(--text-primary);
   cursor: pointer;
-  font-size: 14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  transition: background 0.16s ease;
 }
 
 .ctrl-btn:hover {
@@ -211,26 +221,32 @@ function toggleDesktopLyrics() {
 }
 
 .ctrl-btn--active {
-  border-color: var(--accent);
+  border-color: var(--glass-border-strong);
   background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 700;
+  color: var(--text-primary);
 }
 
 .play-btn {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
-  border: none;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  color: #fff;
-  font-size: 16px;
+  border: 1px solid var(--glass-border-strong);
+  background: var(--accent-soft);
+  color: var(--text-primary);
   cursor: pointer;
-  box-shadow: 0 4px 14px var(--accent-shadow);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.play-btn:hover {
+  transform: scale(1.04);
+  background: var(--glass-bg-hover);
 }
 
 .unlock-pill {
-  padding: 4px 10px;
+  padding: 5px 10px;
   font-size: 11px;
 }
 
@@ -243,7 +259,7 @@ function toggleDesktopLyrics() {
 
 .seek-slider {
   flex: 1;
-  accent-color: var(--accent);
+  accent-color: var(--text-primary);
   cursor: pointer;
 }
 
@@ -257,30 +273,43 @@ function toggleDesktopLyrics() {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
 
 .vol-wrap {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 110px;
+  width: 112px;
+}
+
+.vol-icon {
+  color: var(--text-secondary);
 }
 
 .vol-wrap input {
   width: 100%;
-  accent-color: var(--accent);
+  accent-color: var(--text-primary);
 }
 
 @media (max-width: 780px) {
   .player-bar {
-    grid-template-columns: 1fr auto;
-    grid-template-rows: auto auto;
+    grid-template-columns: 1fr auto auto;
     padding: 8px 12px;
+    border-radius: 999px;
+    gap: 8px;
+  }
+  .cover-thumb {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
   }
   .pb-center {
-    grid-column: 1 / -1;
-    order: 3;
+    flex-direction: row;
+  }
+  .play-btn {
+    border: none;
+    background: transparent;
   }
   .hide-sm {
     display: none;

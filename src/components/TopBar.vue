@@ -9,10 +9,7 @@
     </div>
 
     <div class="search-wrap">
-      <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-        <circle cx="11" cy="11" r="8" />
-        <path d="m21 21-4.3-4.3" />
-      </svg>
+      <SugarIcon name="search" :size="16" class="search-icon" />
       <input
         v-model="player.searchQuery"
         type="search"
@@ -23,26 +20,25 @@
 
     <div class="top-actions">
       <button class="glass-btn glass-btn--primary" @click="triggerFolderPick">
-        <span>📁</span>
+        <SugarIcon name="folder" :size="16" />
         <span class="hide-sm">{{ t.topBar.importFolder }}</span>
       </button>
       <button class="glass-btn" :title="t.topBar.importFiles" @click="triggerFilesPick">
-        <span>🎵</span>
+        <SugarIcon name="file-plus" :size="16" />
         <span class="hide-md">{{ t.topBar.importFiles }}</span>
       </button>
       <button
-        class="glass-btn"
+        class="glass-btn icon-only-btn"
         :title="settings.theme === 'dark' ? t.topBar.lightMode : t.topBar.darkMode"
         @click="settings.toggleTheme()"
       >
-        <span>{{ settings.theme === 'dark' ? '☀️' : '🌙' }}</span>
+        <SugarIcon :name="settings.theme === 'dark' ? 'sun' : 'moon'" :size="16" />
       </button>
       <button class="glass-btn" @click="settings.toggleLanguage()">
         {{ t.topBar.switchLang }}
       </button>
     </div>
 
-    <!-- Fallback inputs for browsers without showDirectoryPicker (e.g. Safari/iOS/Firefox) -->
     <input
       ref="folderInputRef"
       type="file"
@@ -76,6 +72,7 @@ import {
 } from '@/services/folderScanner';
 import { detectRuntimePlatform, requestPlatformPermissions } from '@/services/permissions';
 import { isFfmpegCoreCached, shouldPromptIosOpusFfmpeg } from '@/services/ffmpegOpusService';
+import SugarIcon from '@/components/SugarIcon.vue';
 
 const { t } = useI18n();
 const player = usePlayerStore();
@@ -109,7 +106,6 @@ async function triggerFolderPick() {
         return;
       }
     }
-    // Also allow picker on mobile if user picks specific folder/files
     folderInputRef.value?.click();
     return;
   }
@@ -156,8 +152,8 @@ async function onFolderFilesSelected(e: Event) {
 }
 
 .brand-logo {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 10px;
 }
 
@@ -180,7 +176,7 @@ async function onFolderFilesSelected(e: Event) {
 .search-wrap {
   position: relative;
   flex: 1;
-  max-width: 460px;
+  max-width: 440px;
 }
 
 .search-icon {
@@ -204,6 +200,10 @@ async function onFolderFilesSelected(e: Event) {
   flex-shrink: 0;
 }
 
+.icon-only-btn {
+  padding: 9px 11px;
+}
+
 @media (max-width: 960px) {
   .brand-sub,
   .hide-md {
@@ -212,7 +212,8 @@ async function onFolderFilesSelected(e: Event) {
 }
 
 @media (max-width: 640px) {
-  .hide-sm {
+  .hide-sm,
+  .brand-text {
     display: none;
   }
   .top-bar {

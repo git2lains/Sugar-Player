@@ -4,6 +4,8 @@ import type { PluginListenerHandle } from '@capacitor/core';
 export interface SugarNativeAudioPlugin {
   requestAudioPermissions(): Promise<{ granted: boolean; status: string }>;
   checkAudioPermissions(): Promise<{ granted: boolean; status: string }>;
+  checkOverlayPermission(): Promise<{ granted: boolean }>;
+  requestOverlayPermission(): Promise<{ granted: boolean }>;
   scanDeviceAudio(): Promise<{
     files: Array<{
       uri: string;
@@ -14,6 +16,7 @@ export interface SugarNativeAudioPlugin {
       title?: string;
       artist?: string;
       album?: string;
+      albumArtUri?: string;
     }>;
   }>;
   updatePlaybackState(options: {
@@ -33,14 +36,20 @@ export interface SugarNativeAudioPlugin {
     lyric: string;
     translation?: string;
     enabled: boolean;
+    locked: boolean;
     solidBackground: boolean;
     backgroundColor: string;
     backgroundOpacity: number;
     textColor: string;
+    highlightColor: string;
+    fontSize: number;
   }): Promise<void>;
   addListener(
-    eventName: 'mediaCommand',
-    listenerFunc: (data: { action: 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seek'; position?: number }) => void
+    eventName: 'mediaCommand' | 'overlayLyricEvent',
+    listenerFunc: (data: {
+      action: 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seek' | 'locked' | 'closed';
+      position?: number;
+    }) => void
   ): Promise<PluginListenerHandle>;
 }
 
@@ -51,6 +60,12 @@ const SugarNativeAudio = registerPlugin<SugarNativeAudioPlugin>('SugarNativeAudi
     },
     async checkAudioPermissions() {
       return { granted: true, status: 'granted' };
+    },
+    async checkOverlayPermission() {
+      return { granted: true };
+    },
+    async requestOverlayPermission() {
+      return { granted: true };
     },
     async scanDeviceAudio() {
       return { files: [] };

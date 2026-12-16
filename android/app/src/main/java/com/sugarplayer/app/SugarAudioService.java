@@ -8,16 +8,17 @@ import android.app.Service;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.drawable.Icon;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.SystemClock;
 import android.util.Base64;
 import android.view.KeyEvent;
 
 import androidx.annotation.Nullable;
-import androidx.core.app.NotificationCompat;
 
 public class SugarAudioService extends Service {
     public static final String CHANNEL_ID = "sugar_player_playback";
@@ -26,22 +27,32 @@ public class SugarAudioService extends Service {
     public static final String ACTION_PLAY_PAUSE = "com.sugarplayer.app.ACTION_PLAY_PAUSE";
     public static final String ACTION_NEXT = "com.sugarplayer.app.ACTION_NEXT";
     public static final String ACTION_PREV = "com.sugarplayer.app.ACTION_PREV";
+    public static final String ACTION_UPDATE_LYRIC_CONFIG = "com.sugarplayer.app.ACTION_UPDATE_LYRIC_CONFIG";
 
     private MediaSession mediaSession;
+    private SugarDesktopLyricOverlay desktopOverlay;
     private String currentTitle = "Sugar Player";
     private String currentArtist = "";
+    private String currentAlbum = "";
     private String currentLyric = "";
     private boolean isPlaying = false;
+    private long lastDurationMs = 0;
     private Bitmap currentCover = null;
+    private boolean foregroundStarted = false;
 
     public interface CommandCallback {
         void onCommand(String action, long positionMs);
     }
 
     private static CommandCallback commandCallback;
+    private static SugarDesktopLyricOverlay.OverlayListener overlayListener;
 
     public static void setCommandCallback(CommandCallback callback) {
         commandCallback = callback;
+    }
+
+    public static void setOverlayListener(SugarDesktopLyricOverlay.OverlayListener listener) {
+        overlayListener = listener;
     }
 
     @Override
@@ -49,6 +60,18 @@ public class SugarAudioService extends Service {
         super.onCreate();
         createChannel();
         initMediaSession();
+        desktopOverlay = new SugarDesktopLyricOverlay(this);
+        desktopOverlay.setListener(new SugarDesktopLyricOverlay.OverlayListener() {
+            @Override
+            public void onLockedFromOverlay() {
+                if (overlayListener != null) overlayListener.onLockedFromOverlay();
+            }
+
+            @Override
+            public void onClosedFromOverlay() {
+                if (overlayListener != null) overlayListener.onClosedFromOverlay();
+            }
+        });
     }
 
     private void createChannel() {
@@ -58,7 +81,8 @@ public class SugarAudioService extends Service {
                 "Sugar Player Playback",
                 NotificationManager.IMPORTANCE_LOW
             );
-            channel.setDescription("Background audio playback, lock-screen cover, and notification lyrics");
+            channel.setDescription("Media playback controls and lock-screen cover");
+            channel.setShowBadge(false);
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) {
                 manager.createNotificationChannel(channel);
@@ -68,6 +92,9 @@ public class SugarAudioService extends Service {
 
     private void initMediaSession() {
         mediaSession = new MediaSession(this, "SugarPlayerSession");
+        mediaSession.setFlags(
+            MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
+        );
         mediaSession.setCallback(new MediaSession.Callback() {
             @Override
             public void onPlay() {
@@ -118,34 +145,110 @@ public class SugarAudioService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && intent.getAction() != null) {
-            String act = intent.getAction();
-            if (ACTION_PLAY_PAUSE.equals(act) && commandCallback != null) {
-                commandCallback.onCommand("toggle", 0);
-            } else if (ACTION_NEXT.equals(act) && commandCallback != null) {
-                commandCallback.onCommand("next", 0);
-            } else if (ACTION_PREV.equals(act) && commandCallback != null) {
-                commandCallback.onCommand("previous", 0);
-            }
-        } else if (intent != null) {
-            if (intent.hasExtra("title")) currentTitle = intent.getStringExtra("title");
-            if (intent.hasExtra("artist")) currentArtist = intent.getStringExtra("artist");
-            if (intent.hasExtra("lyric")) currentLyric = intent.getStringExtra("lyric");
-            if (intent.hasExtra("isPlaying")) isPlaying = intent.getBooleanExtra("isPlaying", false);
-            long durationMs = intent.getLongExtra("durationMs", 0);
-            long positionMs = intent.getLongExtra("positionMs", 0);
-            String coverBase64 = intent.getStringExtra("coverBase64");
-            if (coverBase64 != null && !coverBase64.isEmpty()) {
-                try {
-                    byte[] decoded = Base64.decode(coverBase64, Base64.DEFAULT);
-                    currentCover = BitmapFactory.decodeByteArray(decoded, 0, decoded.length);
-                } catch (Exception ignored) {}
-            }
-            updateMediaSession(durationMs, positionMs);
+        if (intent == null) {
+            ensureForegroundNotification();
+            return START_STICKY;
         }
 
-        startForeground(NOTIFICATION_ID, buildNotification());
+        String act = intent.getAction();
+        if (ACTION_PLAY_PAUSE.equals(act)) {
+            if (commandCallback != null) commandCallback.onCommand("toggle", 0);
+            return START_STICKY;
+        } else if (ACTION_NEXT.equals(act)) {
+            if (commandCallback != null) commandCallback.onCommand("next", 0);
+            return START_STICKY;
+        } else if (ACTION_PREV.equals(act)) {
+            if (commandCallback != null) commandCallback.onCommand("previous", 0);
+            return START_STICKY;
+        } else if (ACTION_UPDATE_LYRIC_CONFIG.equals(act)) {
+            desktopOverlay.updateConfig(
+                intent.getStringExtra("lyric"),
+                intent.getStringExtra("translation"),
+                intent.getBooleanExtra("enabled", false),
+                intent.getBooleanExtra("locked", false),
+                intent.getBooleanExtra("solidBackground", false),
+                intent.getStringExtra("backgroundColor"),
+                intent.getFloatExtra("backgroundOpacity", 0.65f),
+                intent.getStringExtra("textColor"),
+                intent.getStringExtra("highlightColor"),
+                intent.getIntExtra("fontSize", 20)
+            );
+            ensureForegroundNotification();
+            return START_STICKY;
+        }
+
+        boolean shouldNotify = !foregroundStarted;
+        if (intent.hasExtra("title")) {
+            String newTitle = intent.getStringExtra("title");
+            if (newTitle != null && !newTitle.equals(currentTitle)) {
+                currentTitle = newTitle;
+                shouldNotify = true;
+            }
+        }
+        if (intent.hasExtra("artist")) {
+            String newArtist = intent.getStringExtra("artist");
+            if (newArtist != null && !newArtist.equals(currentArtist)) {
+                currentArtist = newArtist;
+                shouldNotify = true;
+            }
+        }
+        if (intent.hasExtra("album")) {
+            String newAlbum = intent.getStringExtra("album");
+            if (newAlbum != null && !newAlbum.equals(currentAlbum)) {
+                currentAlbum = newAlbum;
+                shouldNotify = true;
+            }
+        }
+        if (intent.hasExtra("isPlaying")) {
+            boolean newPlaying = intent.getBooleanExtra("isPlaying", false);
+            if (newPlaying != isPlaying) {
+                isPlaying = newPlaying;
+                shouldNotify = true;
+            }
+        }
+        if (intent.hasExtra("lyric")) {
+            String newLyric = intent.getStringExtra("lyric");
+            if (newLyric != null && !newLyric.equals(currentLyric)) {
+                currentLyric = newLyric;
+                desktopOverlay.updateLyricTextOnly(currentLyric, null);
+            }
+        }
+
+        long durationMs = intent.getLongExtra("durationMs", lastDurationMs);
+        if (durationMs > 0) lastDurationMs = durationMs;
+        long positionMs = intent.getLongExtra("positionMs", 0);
+
+        String coverBase64 = intent.getStringExtra("coverBase64");
+        if (coverBase64 != null && !coverBase64.isEmpty()) {
+            try {
+                byte[] decoded = Base64.decode(coverBase64, Base64.DEFAULT);
+                Bitmap bmp = BitmapFactory.decodeByteArray(decoded, 0, decoded.length);
+                if (bmp != null) {
+                    currentCover = bmp;
+                    shouldNotify = true;
+                }
+            } catch (Exception ignored) {}
+        }
+
+        updateMediaSession(lastDurationMs, positionMs);
+
+        if (!foregroundStarted) {
+            startForeground(NOTIFICATION_ID, buildMediaStyleNotification());
+            foregroundStarted = true;
+        } else if (shouldNotify) {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) {
+                manager.notify(NOTIFICATION_ID, buildMediaStyleNotification());
+            }
+        }
         return START_STICKY;
+    }
+
+    private void ensureForegroundNotification() {
+        if (!foregroundStarted) {
+            startForeground(NOTIFICATION_ID, buildMediaStyleNotification());
+            foregroundStarted = true;
+        }
     }
 
     private void updateMediaSession(long durationMs, long positionMs) {
@@ -153,6 +256,7 @@ public class SugarAudioService extends Service {
         MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
             .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs);
 
         if (currentCover != null) {
@@ -172,13 +276,15 @@ public class SugarAudioService extends Service {
             .setState(
                 isPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
                 positionMs,
-                1.0f
+                isPlaying ? 1.0f : 0.0f,
+                SystemClock.elapsedRealtime()
             )
             .build();
         mediaSession.setPlaybackState(state);
     }
 
-    private Notification buildNotification() {
+    @SuppressWarnings("deprecation")
+    private Notification buildMediaStyleNotification() {
         Intent openIntent = new Intent(this, MainActivity.class);
         PendingIntent contentIntent = PendingIntent.getActivity(
             this,
@@ -200,23 +306,47 @@ public class SugarAudioService extends Service {
             PendingIntent.FLAG_IMMUTABLE
         );
 
-        String subText = (currentLyric != null && !currentLyric.isEmpty()) ? currentLyric : currentArtist;
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            ? new Notification.Builder(this, CHANNEL_ID)
+            : new Notification.Builder(this);
 
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
+        Notification.Action prevAction = new Notification.Action.Builder(
+            Icon.createWithResource(this, android.R.drawable.ic_media_previous),
+            "Previous",
+            prevIntent
+        ).build();
+
+        Notification.Action toggleAction = new Notification.Action.Builder(
+            Icon.createWithResource(
+                this,
+                isPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play
+            ),
+            isPlaying ? "Pause" : "Play",
+            toggleIntent
+        ).build();
+
+        Notification.Action nextAction = new Notification.Action.Builder(
+            Icon.createWithResource(this, android.R.drawable.ic_media_next),
+            "Next",
+            nextIntent
+        ).build();
+
+        Notification.MediaStyle mediaStyle = new Notification.MediaStyle()
+            .setMediaSession(mediaSession.getSessionToken())
+            .setShowActionsInCompactView(0, 1, 2);
+
+        builder
             .setContentTitle(currentTitle)
-            .setContentText(subText)
-            .setSubText(currentArtist)
+            .setContentText(currentArtist)
+            .setSubText(currentAlbum)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentIntent(contentIntent)
             .setOngoing(isPlaying)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(android.R.drawable.ic_media_previous, "Previous", prevIntent)
-            .addAction(
-                isPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
-                isPlaying ? "Pause" : "Play",
-                toggleIntent
-            )
-            .addAction(android.R.drawable.ic_media_next, "Next", nextIntent);
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(prevAction)
+            .addAction(toggleAction)
+            .addAction(nextAction)
+            .setStyle(mediaStyle);
 
         if (currentCover != null) {
             builder.setLargeIcon(currentCover);
@@ -227,6 +357,9 @@ public class SugarAudioService extends Service {
 
     @Override
     public void onDestroy() {
+        if (desktopOverlay != null) {
+            desktopOverlay.detach();
+        }
         if (mediaSession != null) {
             mediaSession.release();
         }

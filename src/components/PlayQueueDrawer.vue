@@ -30,7 +30,9 @@
               <div class="q-title">{{ track.title }}</div>
               <div class="q-artist">{{ track.artist }}</div>
             </div>
-            <button class="q-del" @click.stop="player.removeFromQueue(track.id)">✕</button>
+            <button class="q-del" @click.stop="player.removeFromQueue(track.id)">
+              <SugarIcon name="close" :size="14" />
+            </button>
           </div>
         </div>
       </aside>
@@ -41,6 +43,7 @@
 <script setup lang="ts">
 import { useI18n } from '@/i18n';
 import { usePlayerStore } from '@/stores/playerStore';
+import SugarIcon from '@/components/SugarIcon.vue';
 
 const { t } = useI18n();
 const player = usePlayerStore();
@@ -140,5 +143,8 @@ const player = usePlayerStore();
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 </style>

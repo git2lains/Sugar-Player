@@ -7,7 +7,7 @@
       :class="{ 'nav-item--active': player.activeTab === item.id }"
       @click="player.activeTab = item.id"
     >
-      <span class="nav-icon">{{ item.icon }}</span>
+      <SugarIcon :name="item.icon" :size="17" class="nav-icon" />
       <span class="nav-label">{{ item.label }}</span>
       <span v-if="item.count !== undefined" class="glass-badge nav-count">{{ item.count }}</span>
     </button>
@@ -18,16 +18,19 @@
 import { computed } from 'vue';
 import { useI18n } from '@/i18n';
 import { usePlayerStore, type ActiveTab } from '@/stores/playerStore';
+import SugarIcon from '@/components/SugarIcon.vue';
 
 const { t } = useI18n();
 const player = usePlayerStore();
 
-const navItems = computed<Array<{ id: ActiveTab; icon: string; label: string; count?: number }>>(() => [
-  { id: 'library', icon: '🎶', label: t.value.nav.library, count: player.tracks.length },
-  { id: 'artists', icon: '🎤', label: t.value.nav.artists, count: player.artistCache.length },
-  { id: 'playlists', icon: '📑', label: t.value.nav.playlists, count: player.playlists.length },
-  { id: 'equalizer', icon: '🎚️', label: t.value.nav.equalizer },
-  { id: 'settings', icon: '⚙️', label: t.value.nav.settings }
+type NavIcon = 'music' | 'artist' | 'playlist' | 'equalizer' | 'settings';
+
+const navItems = computed<Array<{ id: ActiveTab; icon: NavIcon; label: string; count?: number }>>(() => [
+  { id: 'library', icon: 'music', label: t.value.nav.library, count: player.tracks.length },
+  { id: 'artists', icon: 'artist', label: t.value.nav.artists, count: player.artistCache.length },
+  { id: 'playlists', icon: 'playlist', label: t.value.nav.playlists, count: player.playlists.length },
+  { id: 'equalizer', icon: 'equalizer', label: t.value.nav.equalizer },
+  { id: 'settings', icon: 'settings', label: t.value.nav.settings }
 ]);
 </script>
 
@@ -68,7 +71,7 @@ const navItems = computed<Array<{ id: ActiveTab; icon: string; label: string; co
 }
 
 .nav-icon {
-  font-size: 16px;
+  opacity: 0.85;
 }
 
 .nav-label {
@@ -84,8 +87,8 @@ const navItems = computed<Array<{ id: ActiveTab; icon: string; label: string; co
   }
   .nav-item {
     flex-direction: column;
-    gap: 3px;
-    padding: 6px 8px;
+    gap: 4px;
+    padding: 7px 6px;
     font-size: 11px;
     flex: 1;
     align-items: center;

@@ -2,18 +2,19 @@ package com.sugarplayer.app;
 
 import android.Manifest;
 import android.content.ContentResolver;
+import android.content.ContentUris;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
+import android.provider.Settings;
 
 import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
-import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -21,7 +22,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 @CapacitorPlugin(
@@ -42,6 +43,29 @@ import java.util.List;
 )
 public class SugarNativeAudioPlugin extends Plugin {
 
+    private static final List<String> EXCLUDED_PATH_FRAGMENTS = Arrays.asList(
+        "/android/data/",
+        "/android/obb/",
+        "/notifications/",
+        "/ringtones/",
+        "/alarms/",
+        "/ui/",
+        "/tencent/",
+        "/micromsg/",
+        "/wechat/",
+        "/whatsapp/",
+        "/telegram/",
+        "/dingtalk/",
+        "/feishu/",
+        "/record/",
+        "/recordings/",
+        "/sound_recorder/",
+        "/callrecordings/",
+        "/cache/",
+        "/temp/",
+        "/.thumbnails/"
+    );
+
     @Override
     public void load() {
         super.load();
@@ -50,6 +74,21 @@ public class SugarNativeAudioPlugin extends Plugin {
             data.put("action", action);
             data.put("position", posMs / 1000.0);
             notifyListeners("mediaCommand", data);
+        });
+        SugarAudioService.setOverlayListener(new SugarDesktopLyricOverlay.OverlayListener() {
+            @Override
+            public void onLockedFromOverlay() {
+                JSObject data = new JSObject();
+                data.put("action", "locked");
+                notifyListeners("overlayLyricEvent", data);
+            }
+
+            @Override
+            public void onClosedFromOverlay() {
+                JSObject data = new JSObject();
+                data.put("action", "closed");
+                notifyListeners("overlayLyricEvent", data);
+            }
         });
     }
 
@@ -97,6 +136,48 @@ public class SugarNativeAudioPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void checkOverlayPermission(PluginCall call) {
+        boolean granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+            || Settings.canDrawOverlays(getContext());
+        JSObject ret = new JSObject();
+        ret.put("granted", granted);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestOverlayPermission(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(getContext())) {
+            Intent intent = new Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:" + getContext().getPackageName())
+            );
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            JSObject ret = new JSObject();
+            ret.put("granted", false);
+            call.resolve(ret);
+            return;
+        }
+        JSObject ret = new JSObject();
+        ret.put("granted", true);
+        call.resolve(ret);
+    }
+
+    private boolean isNonMusicPath(String rawPath) {
+        if (rawPath == null || rawPath.isEmpty()) return false;
+        String lower = rawPath.toLowerCase().replace('\\', '/');
+        for (String frag : EXCLUDED_PATH_FRAGMENTS) {
+            if (lower.contains(frag)) return true;
+        }
+        // Skip hidden folders or macOS AppleDouble files (._*)
+        String[] parts = lower.split("/");
+        for (String seg : parts) {
+            if (seg.startsWith(".") && seg.length() > 1) return true;
+        }
+        return false;
+    }
+
+    @PluginMethod
     public void scanDeviceAudio(PluginCall call) {
         if (!hasAudioPermission()) {
             call.reject("Audio storage permission denied");
@@ -111,26 +192,40 @@ public class SugarNativeAudioPlugin extends Plugin {
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.DATA
         };
 
-        try (Cursor cursor = resolver.query(collection, projection, MediaStore.Audio.Media.IS_MUSIC + "!= 0", null, null)) {
+        // Strict query: real music tracks >= 30s and >= 200KB, never ringtones/alarms/notifications
+        String selection = MediaStore.Audio.Media.IS_MUSIC + " != 0 AND "
+            + MediaStore.Audio.Media.IS_RINGTONE + " = 0 AND "
+            + MediaStore.Audio.Media.IS_ALARM + " = 0 AND "
+            + MediaStore.Audio.Media.IS_NOTIFICATION + " = 0 AND "
+            + MediaStore.Audio.Media.DURATION + " >= 30000 AND "
+            + MediaStore.Audio.Media.SIZE + " >= 200000";
+
+        try (Cursor cursor = resolver.query(collection, projection, selection, null, MediaStore.Audio.Media.TITLE + " ASC")) {
             if (cursor != null) {
                 int idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID);
                 int nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME);
                 int titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE);
                 int artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST);
                 int albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM);
+                int albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID);
                 int durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION);
                 int sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE);
                 int dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA);
 
                 List<String> exts = List.of(".flac", ".wav", ".m4a", ".mp3", ".opus", ".ogg");
+                Uri albumArtBase = Uri.parse("content://media/external/audio/albumart");
+
                 while (cursor.moveToNext()) {
                     String name = cursor.getString(nameCol);
-                    if (name == null) continue;
+                    String path = cursor.getString(dataCol);
+                    if (name == null || isNonMusicPath(path)) continue;
+
                     String lower = name.toLowerCase();
                     boolean supported = false;
                     for (String ext : exts) {
@@ -141,16 +236,24 @@ public class SugarNativeAudioPlugin extends Plugin {
                     }
                     if (!supported) continue;
 
+                    long durationMs = cursor.getLong(durCol);
+                    // OGG is commonly used for Android/game sound effects; require >= 60s for .ogg
+                    if (lower.endsWith(".ogg") && durationMs < 60000) continue;
+
                     long id = cursor.getLong(idCol);
+                    long albumId = cursor.getLong(albumIdCol);
                     Uri contentUri = Uri.withAppendedPath(collection, String.valueOf(id));
+                    Uri artUri = ContentUris.withAppendedId(albumArtBase, albumId);
+
                     JSObject item = new JSObject();
                     item.put("uri", contentUri.toString());
                     item.put("name", name);
-                    item.put("path", cursor.getString(dataCol));
+                    item.put("path", path);
                     item.put("title", cursor.getString(titleCol));
                     item.put("artist", cursor.getString(artistCol));
                     item.put("album", cursor.getString(albumCol));
-                    item.put("duration", cursor.getLong(durCol) / 1000.0);
+                    item.put("albumArtUri", artUri.toString());
+                    item.put("duration", durationMs / 1000.0);
                     item.put("size", cursor.getLong(sizeCol));
                     files.put(item);
                 }
@@ -170,6 +273,7 @@ public class SugarNativeAudioPlugin extends Plugin {
         Intent svc = new Intent(getContext(), SugarAudioService.class);
         svc.putExtra("title", call.getString("title", "Sugar Player"));
         svc.putExtra("artist", call.getString("artist", ""));
+        svc.putExtra("album", call.getString("album", ""));
         svc.putExtra("lyric", call.getString("currentLyric", ""));
         svc.putExtra("isPlaying", Boolean.TRUE.equals(call.getBoolean("isPlaying", false)));
         svc.putExtra("durationMs", (long) (call.getDouble("duration", 0.0) * 1000));
@@ -178,23 +282,44 @@ public class SugarNativeAudioPlugin extends Plugin {
         if (coverB64 != null && !coverB64.isEmpty()) {
             svc.putExtra("coverBase64", coverB64);
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getContext().startForegroundService(svc);
-        } else {
-            getContext().startService(svc);
-        }
+        startForegroundCompat(svc);
         call.resolve();
     }
 
     @PluginMethod
     public void updateNotificationLyric(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(getContext())) {
+            // Prompt user once to grant "Display over other apps" if enabling desktop lyrics
+            Intent permIntent = new Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:" + getContext().getPackageName())
+            );
+            permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(permIntent);
+        }
+
         Intent svc = new Intent(getContext(), SugarAudioService.class);
+        svc.setAction(SugarAudioService.ACTION_UPDATE_LYRIC_CONFIG);
         svc.putExtra("lyric", call.getString("lyric", ""));
+        svc.putExtra("translation", call.getString("translation", ""));
+        svc.putExtra("enabled", enabled);
+        svc.putExtra("locked", Boolean.TRUE.equals(call.getBoolean("locked", false)));
+        svc.putExtra("solidBackground", Boolean.TRUE.equals(call.getBoolean("solidBackground", false)));
+        svc.putExtra("backgroundColor", call.getString("backgroundColor", "#1a2436"));
+        svc.putExtra("backgroundOpacity", call.getDouble("backgroundOpacity", 0.65).floatValue());
+        svc.putExtra("textColor", call.getString("textColor", "#e2e8f0"));
+        svc.putExtra("highlightColor", call.getString("highlightColor", "#ffffff"));
+        svc.putExtra("fontSize", call.getInt("fontSize", 20));
+        startForegroundCompat(svc);
+        call.resolve();
+    }
+
+    private void startForegroundCompat(Intent svc) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getContext().startForegroundService(svc);
         } else {
             getContext().startService(svc);
         }
-        call.resolve();
     }
 }

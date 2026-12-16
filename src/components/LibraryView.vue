@@ -12,21 +12,24 @@
           class="glass-btn glass-btn--primary"
           @click="playAll"
         >
-          ▶ {{ t.library.playAll }}
+          <SugarIcon name="play" :size="14" />
+          <span>{{ t.library.playAll }}</span>
         </button>
         <button
           v-if="player.tracks.length > 0"
           class="glass-btn"
           @click="player.shufflePlayAll()"
         >
-          🔀 {{ t.library.shuffleAll }}
+          <SugarIcon name="shuffle" :size="14" />
+          <span>{{ t.library.shuffleAll }}</span>
         </button>
         <button
           v-if="player.tracks.length > 0"
           class="glass-btn glass-btn--danger"
           @click="player.clearLibrary()"
         >
-          {{ t.library.clearLibrary }}
+          <SugarIcon name="trash" :size="14" />
+          <span class="hide-sm">{{ t.library.clearLibrary }}</span>
         </button>
       </div>
     </div>
@@ -44,7 +47,9 @@
     </div>
 
     <div v-if="player.tracks.length === 0" class="empty-card glass-panel">
-      <div class="empty-emoji">🎧</div>
+      <div class="empty-icon-wrap">
+        <SugarIcon name="music" :size="36" />
+      </div>
       <h3>{{ t.library.emptyTitle }}</h3>
       <p>{{ t.library.emptyDesc }}</p>
     </div>
@@ -55,50 +60,83 @@
 
     <div v-else class="track-list">
       <div
-        v-for="(track, index) in player.filteredTracks"
+        v-for="track in player.filteredTracks"
         :key="track.id"
         class="track-row"
         :class="{ 'track-row--active': player.currentTrackId === track.id }"
-        @dblclick="player.playTrack(track, player.filteredTracks)"
+        @click="player.playTrack(track, player.filteredTracks)"
       >
-        <div class="track-idx" @click="player.playTrack(track, player.filteredTracks)">
-          <span v-if="player.currentTrackId === track.id && player.isPlaying">🔊</span>
-          <span v-else>{{ index + 1 }}</span>
+        <!-- Salt-style Rounded Album Thumbnail -->
+        <div class="track-thumb">
+          <img
+            v-if="track.nativeCoverUri && !failedCovers[track.id]"
+            :src="track.nativeCoverUri"
+            loading="lazy"
+            alt=""
+            @error="failedCovers[track.id] = true"
+          />
+          <SugarIcon v-else name="music" :size="18" class="thumb-placeholder" />
         </div>
 
-        <div class="track-main" @click="player.playTrack(track, player.filteredTracks)">
-          <div class="track-title">{{ track.title }}</div>
-          <div class="track-meta">{{ track.artist }} · {{ track.album }}</div>
+        <div class="track-main">
+          <div class="track-title" :class="{ 'track-title--playing': player.currentTrackId === track.id }">
+            {{ track.title }}
+          </div>
+          <div class="track-meta">
+            <span>{{ track.artist }} - {{ track.album }}</span>
+          </div>
         </div>
 
-        <span class="glass-badge" :class="`glass-badge--${track.format}`">
+        <span class="glass-badge hide-sm" :class="`glass-badge--${track.format}`">
           {{ track.format.toUpperCase() }}
         </span>
 
-        <span class="track-duration">{{ formatTime(track.duration) }}</span>
+        <span class="track-duration hide-sm">{{ formatTime(track.duration) }}</span>
 
-        <div class="track-actions">
+        <div class="track-actions" @click.stop>
           <button
             class="icon-btn"
             :title="t.library.addToPlaylist"
-            @click.stop="openPlaylistPicker(track)"
+            @click="openPlaylistPicker(track)"
           >
-            ＋
+            <SugarIcon name="plus" :size="15" />
           </button>
           <button
             class="icon-btn"
-            :title="t.library.setCustomCover"
-            @click.stop="triggerCustomCover(track)"
+            :title="t.player.moreActions"
+            @click="menuTrack = track"
           >
-            🖼️
+            <SugarIcon name="more-vertical" :size="15" />
           </button>
-          <button
-            class="icon-btn"
-            :title="t.library.setCustomLyric"
-            @click.stop="triggerCustomLyric(track)"
-          >
-            📝
+        </div>
+      </div>
+    </div>
+
+    <!-- Track Action Sheet Modal (Custom Cover / Custom Lyric / Add Playlist / Remove) -->
+    <div v-if="menuTrack" class="modal-backdrop" @click.self="menuTrack = null">
+      <div class="modal-card glass-panel-elevated">
+        <h3>{{ menuTrack.title }}</h3>
+        <p class="modal-sub">{{ menuTrack.artist }} · {{ menuTrack.format.toUpperCase() }}</p>
+        <div class="action-sheet-list">
+          <button class="glass-btn sheet-item" @click="openPlaylistPickerFromMenu">
+            <SugarIcon name="playlist" :size="16" />
+            <span>{{ t.library.addToPlaylist }}</span>
           </button>
+          <button class="glass-btn sheet-item" @click="triggerCustomCoverFromMenu">
+            <SugarIcon name="image" :size="16" />
+            <span>{{ t.library.setCustomCover }}</span>
+          </button>
+          <button class="glass-btn sheet-item" @click="triggerCustomLyricFromMenu">
+            <SugarIcon name="text" :size="16" />
+            <span>{{ t.library.setCustomLyric }}</span>
+          </button>
+          <button class="glass-btn glass-btn--danger sheet-item" @click="removeTrackFromMenu">
+            <SugarIcon name="trash" :size="16" />
+            <span>{{ t.library.removeTrack }}</span>
+          </button>
+        </div>
+        <div class="modal-footer">
+          <button class="glass-btn" @click="menuTrack = null">{{ t.common.close }}</button>
         </div>
       </div>
     </div>
@@ -166,15 +204,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { reactive, ref } from 'vue';
 import { useI18n } from '@/i18n';
 import { usePlayerStore } from '@/stores/playerStore';
 import type { Track } from '@/types/music';
+import SugarIcon from '@/components/SugarIcon.vue';
 
 const { t } = useI18n();
 const player = usePlayerStore();
 
 const formatOptions = ['all', 'flac', 'opus', 'wav', 'm4a', 'mp3'];
+const failedCovers = reactive<Record<string, boolean>>({});
+const menuTrack = ref<Track | null>(null);
 const pickerTrack = ref<Track | null>(null);
 const quickPlaylistName = ref('');
 
@@ -202,6 +243,32 @@ function openPlaylistPicker(track: Track) {
   pickerTrack.value = track;
 }
 
+function openPlaylistPickerFromMenu() {
+  if (!menuTrack.value) return;
+  pickerTrack.value = menuTrack.value;
+  menuTrack.value = null;
+}
+
+function triggerCustomCoverFromMenu() {
+  if (!menuTrack.value) return;
+  coverTargetTrack.value = menuTrack.value;
+  menuTrack.value = null;
+  coverFileInput.value?.click();
+}
+
+function triggerCustomLyricFromMenu() {
+  if (!menuTrack.value) return;
+  lyricTargetTrack.value = menuTrack.value;
+  lyricDraft.value = '';
+  menuTrack.value = null;
+}
+
+async function removeTrackFromMenu() {
+  if (!menuTrack.value) return;
+  await player.removeTrackFromLibrary(menuTrack.value.id);
+  menuTrack.value = null;
+}
+
 async function addToPlaylist(playlistId: string) {
   if (!pickerTrack.value) return;
   await player.addTrackToPlaylist(playlistId, pickerTrack.value.id);
@@ -220,11 +287,6 @@ async function createAndAdd() {
   }
 }
 
-function triggerCustomCover(track: Track) {
-  coverTargetTrack.value = track;
-  coverFileInput.value?.click();
-}
-
 async function onCustomCoverFile(e: Event) {
   const input = e.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -233,11 +295,6 @@ async function onCustomCoverFile(e: Event) {
   }
   input.value = '';
   coverTargetTrack.value = null;
-}
-
-function triggerCustomLyric(track: Track) {
-  lyricTargetTrack.value = track;
-  lyricDraft.value = '';
 }
 
 async function onCustomLrcFile(e: Event) {
@@ -314,23 +371,30 @@ async function saveLyricDraft() {
   text-align: center;
 }
 
-.empty-emoji {
-  font-size: 42px;
-  margin-bottom: 10px;
+.empty-icon-wrap {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 12px;
+  border-radius: 18px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .track-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .track-row {
   display: grid;
-  grid-template-columns: 36px 1fr auto auto auto;
+  grid-template-columns: 44px 1fr auto auto auto;
   align-items: center;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 8px 10px;
   border-radius: 14px;
   border: 1px solid transparent;
   transition: all 0.18s ease;
@@ -347,9 +411,26 @@ async function saveLyricDraft() {
   border-color: var(--glass-border-strong);
 }
 
-.track-idx {
-  text-align: center;
-  font-size: 13px;
+.track-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--badge-bg);
+  border: 1px solid var(--glass-border);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.track-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumb-placeholder {
   color: var(--text-muted);
 }
 
@@ -358,11 +439,15 @@ async function saveLyricDraft() {
 }
 
 .track-title {
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.track-title--playing {
+  color: var(--accent);
 }
 
 .track-meta {
@@ -371,6 +456,7 @@ async function saveLyricDraft() {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  margin-top: 2px;
 }
 
 .track-duration {
@@ -387,18 +473,31 @@ async function saveLyricDraft() {
 .icon-btn {
   width: 30px;
   height: 30px;
-  border-radius: 9px;
-  border: 1px solid var(--glass-border);
+  border-radius: 50%;
+  border: none;
   background: transparent;
-  color: var(--text-primary);
+  color: var(--text-secondary);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .icon-btn:hover {
   background: var(--glass-bg-hover);
+  color: var(--text-primary);
+}
+
+.action-sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sheet-item {
+  justify-content: flex-start;
+  width: 100%;
 }
 
 .modal-backdrop {
@@ -458,5 +557,15 @@ async function saveLyricDraft() {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .track-row {
+    grid-template-columns: 44px 1fr auto;
+    padding: 7px 6px;
+  }
+  .hide-sm {
+    display: none;
+  }
 }
 </style>

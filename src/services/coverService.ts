@@ -35,7 +35,7 @@ export async function resolveCoverForTrack(
     }
   }
 
-  // 3. Embedded metadata cover
+  // 3. Embedded metadata cover (or Android MediaStore album cover)
   if (track.hasEmbeddedCover) {
     const metaBlob = await idbGet<Blob>('embedded_covers', track.id);
     if (metaBlob) {
@@ -44,6 +44,24 @@ export async function resolveCoverForTrack(
         url: URL.createObjectURL(metaBlob),
         revokeOnUnmount: true
       };
+    }
+  }
+
+  if (track.nativeCoverUri) {
+    try {
+      const res = await fetch(track.nativeCoverUri);
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 0) {
+          return {
+            source: 'metadata',
+            url: URL.createObjectURL(blob),
+            revokeOnUnmount: true
+          };
+        }
+      }
+    } catch {
+      // Fall through to cached online / online match
     }
   }
 

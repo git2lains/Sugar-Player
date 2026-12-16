@@ -9,6 +9,7 @@ import type {
 import { setAppLanguage } from '@/i18n';
 import { loadSettingsFromCache, saveSettingsToCache } from '@/services/storage';
 import { isFfmpegCoreCached } from '@/services/ffmpegOpusService';
+import { audioEngine } from '@/services/audioEngine';
 
 const DEFAULT_DESKTOP_LYRIC: DesktopLyricConfig = {
   enabled: false,
@@ -126,6 +127,7 @@ export const useSettingsStore = defineStore('settings', {
       if (patch.locked !== undefined) {
         electronBridge?.setDesktopLyricLocked?.(patch.locked);
       }
+      void audioEngine.updateSystemLyric('', undefined, this.desktopLyric);
       void this.persist();
     },
     resetDesktopLyricPosition(): void {

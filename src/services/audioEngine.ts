@@ -11,7 +11,8 @@ export interface AudioEngineCallbacks {
   onPlayStateChange: (isPlaying: boolean) => void;
   onNext: () => void;
   onPrev: () => void;
-  onOpusNeedsFfmpeg: (track: Track) => void;
+    onOpusNeedsFfmpeg: (track: Track) => void;
+  onOverlayEvent?: (action: 'locked' | 'closed') => void;
   onError: (message: string) => void;
 }
 
@@ -24,6 +25,7 @@ class SugarAudioEngine {
   private currentCoverUrl = '';
   private currentCoverBase64 = '';
   private currentLyricText = '';
+  private lastNativeStateSyncMs = 0;
 
   public init(callbacks: AudioEngineCallbacks): void {
     this.callbacks = callbacks;
@@ -36,6 +38,11 @@ class SugarAudioEngine {
       this.audio.addEventListener('timeupdate', () => {
         if (!this.audio) return;
         this.callbacks?.onTimeUpdate(this.audio.currentTime || 0, this.audio.duration || 0);
+        const now = Date.now();
+        if (now - this.lastNativeStateSyncMs > 1500) {
+          this.lastNativeStateSyncMs = now;
+          this.syncMediaSessionState(!this.audio.paused);
+        }
       });
 
       this.audio.addEventListener('loadedmetadata', () => {
@@ -197,16 +204,19 @@ class SugarAudioEngine {
       });
     }
 
-    // Sync to Capacitor Android/iOS native notification bar / lock screen
+    // Sync to Capacitor Android/iOS native notification bar / desktop overlay
     try {
       await SugarNativeAudio.updateNotificationLyric({
         lyric,
         translation,
         enabled: config.enabled,
+        locked: config.locked,
         solidBackground: config.solidBackground,
         backgroundColor: config.backgroundColor,
         backgroundOpacity: config.backgroundOpacity,
-        textColor: config.textColor
+        textColor: config.textColor,
+        highlightColor: config.highlightColor,
+        fontSize: config.fontSize
       });
     } catch {
       // Ignore on web
@@ -253,6 +263,12 @@ class SugarAudioEngine {
       } else if (data.action === 'next') this.callbacks?.onNext();
       else if (data.action === 'previous') this.callbacks?.onPrev();
       else if (data.action === 'seek' && data.position !== undefined) this.seek(data.position);
+    }).catch(() => {});
+
+    SugarNativeAudio.addListener('overlayLyricEvent', (data) => {
+      if (data.action === 'locked' || data.action === 'closed') {
+        this.callbacks?.onOverlayEvent?.(data.action);
+      }
     }).catch(() => {});
 
     // Electron global media key bridge

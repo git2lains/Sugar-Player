@@ -10,6 +10,8 @@ public class SugarNativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "requestAudioPermissions", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "checkAudioPermissions", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "checkOverlayPermission", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "requestOverlayPermission", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scanDeviceAudio", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updatePlaybackState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updateNotificationLyric", returnType: CAPPluginReturnPromise)
@@ -98,6 +100,14 @@ public class SugarNativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
                 "status": granted ? "granted" : "denied"
             ])
         }
+    }
+
+    @objc func checkOverlayPermission(_ call: CAPPluginCall) {
+        call.resolve(["granted": true])
+    }
+
+    @objc func requestOverlayPermission(_ call: CAPPluginCall) {
+        call.resolve(["granted": true])
     }
 
     @objc func scanDeviceAudio(_ call: CAPPluginCall) {

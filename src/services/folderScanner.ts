@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import type { Track } from '@/types/music';
 import { parseArtistAndTitleFromFilename, splitArtists } from '@/utils/artistParser';
 import { detectAudioFormat, extractAudioMetadata, isSupportedAudioFile } from '@/utils/audioMetadata';
@@ -45,6 +46,7 @@ async function processFileEntries(
 
   for (const item of entries) {
     const { dir, baseName, ext } = getDirAndBase(item.relativePath);
+    if (item.file.name.startsWith('._') || item.file.name.startsWith('.')) continue;
     if (ext === 'lrc') {
       lrcByKey.set(`${dir}::${baseName.toLowerCase()}`, item.file);
     } else if (IMAGE_EXTS.has(ext)) {
@@ -213,7 +215,8 @@ export async function scanNativeMobileLibrary(): Promise<ScanResult> {
       size: item.size || 0,
       lastModified: Date.now(),
       folderName: 'Device Storage',
-      nativeUri: item.uri
+      nativeUri: item.uri,
+      nativeCoverUri: item.albumArtUri ? Capacitor.convertFileSrc(item.albumArtUri) : undefined
     });
   }
 

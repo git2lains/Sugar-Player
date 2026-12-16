@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="cfg.enabled"
+    v-if="shouldRenderWebOverlay"
     class="desktop-lyric-overlay"
     :class="{ 'desktop-lyric-overlay--locked': cfg.locked }"
     :style="overlayStyle"
@@ -9,8 +9,12 @@
     <div v-if="!cfg.locked" class="dl-toolbar" @pointerdown.stop>
       <span class="dl-hint">{{ t.desktopLyric.dragHint }}</span>
       <div class="dl-btns">
-        <button class="dl-mini-btn" :title="t.player.lockLyrics" @click="lockPosition">🔒</button>
-        <button class="dl-mini-btn" @click="settings.updateDesktopLyric({ enabled: false })">✕</button>
+        <button class="dl-mini-btn" :title="t.player.lockLyrics" @click="lockPosition">
+          <SugarIcon name="lock" :size="12" />
+        </button>
+        <button class="dl-mini-btn" @click="settings.updateDesktopLyric({ enabled: false })">
+          <SugarIcon name="close" :size="12" />
+        </button>
       </div>
     </div>
 
@@ -31,15 +35,27 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted } from 'vue';
+import { Capacitor } from '@capacitor/core';
 import { useI18n } from '@/i18n';
 import { usePlayerStore } from '@/stores/playerStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import SugarIcon from '@/components/SugarIcon.vue';
 
 const { t } = useI18n();
 const player = usePlayerStore();
 const settings = useSettingsStore();
 
 const cfg = computed(() => settings.desktopLyric);
+
+// Native Android uses system WindowManager overlay; Electron uses its dedicated transparent window
+const shouldRenderWebOverlay = computed(() => {
+  if (!cfg.value.enabled) return false;
+  if (Capacitor.getPlatform() === 'android') return false;
+  if (typeof window !== 'undefined' && (window as unknown as { sugarElectron?: unknown }).sugarElectron) {
+    return false;
+  }
+  return true;
+});
 
 function hexToRgba(hex: string, alpha: number): string {
   const clean = (hex || '#1a2436').replace('#', '');
@@ -53,7 +69,6 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 const overlayStyle = computed(() => {
-  // Both solid and frosted-glass modes honor user-chosen backgroundColor & backgroundOpacity
   const alpha = cfg.value.solidBackground
     ? cfg.value.backgroundOpacity
     : cfg.value.backgroundOpacity * 0.65;
@@ -146,8 +161,11 @@ onUnmounted(stopDrag);
   background: rgba(255, 255, 255, 0.16);
   color: #fff;
   border-radius: 6px;
-  padding: 2px 7px;
+  padding: 3px 7px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .dl-content {

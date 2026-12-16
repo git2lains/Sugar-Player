@@ -13,14 +13,16 @@
             :class="{ 'glass-btn--primary': settings.theme === 'light' }"
             @click="settings.setTheme('light')"
           >
-            ☀️ {{ t.topBar.lightMode }}
+            <SugarIcon name="sun" :size="15" />
+            <span>{{ t.topBar.lightMode }}</span>
           </button>
           <button
             class="glass-btn"
             :class="{ 'glass-btn--primary': settings.theme === 'dark' }"
             @click="settings.setTheme('dark')"
           >
-            🌙 {{ t.topBar.darkMode }}
+            <SugarIcon name="moon" :size="15" />
+            <span>{{ t.topBar.darkMode }}</span>
           </button>
         </div>
       </div>
@@ -106,6 +108,18 @@
     <!-- Desktop / Notification Bar Lyrics Settings -->
     <div class="glass-panel section-card">
       <h3>{{ t.desktopLyric.title }}</h3>
+      <div v-if="isAndroidPlatform" class="setting-row">
+        <div>
+          <div>{{ t.desktopLyric.overlayPermLabel }}</div>
+          <div class="muted-desc">
+            {{ overlayGranted ? t.desktopLyric.overlayPermGranted : t.desktopLyric.overlayPermMissing }}
+          </div>
+        </div>
+        <button v-if="!overlayGranted" class="glass-btn glass-btn--primary" @click="requestAndroidOverlay">
+          {{ t.desktopLyric.overlayPermBtn }}
+        </button>
+        <span v-else class="glass-badge">{{ t.desktopLyric.overlayPermGranted }}</span>
+      </div>
       <div class="setting-row">
         <span>{{ t.desktopLyric.enable }}</span>
         <input
@@ -277,12 +291,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
+import { Capacitor } from '@capacitor/core';
 import { useI18n } from '@/i18n';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { clearOnlineCaches } from '@/services/storage';
 import { downloadAndCacheFfmpeg } from '@/services/ffmpegOpusService';
+import SugarNativeAudio from '@/native/sugarNativeAudio';
+import SugarIcon from '@/components/SugarIcon.vue';
 import type { DesktopLyricConfig } from '@/types/music';
 
 const { t } = useI18n();
@@ -291,6 +308,25 @@ const player = usePlayerStore();
 
 const downloadingFfmpeg = ref(false);
 const progress = ref(0);
+const isAndroidPlatform = computed(() => Capacitor.getPlatform() === 'android');
+const overlayGranted = ref(true);
+
+async function refreshOverlayStatus() {
+  if (!isAndroidPlatform.value) return;
+  const res = await SugarNativeAudio.checkOverlayPermission().catch(() => ({ granted: false }));
+  overlayGranted.value = res.granted;
+}
+
+async function requestAndroidOverlay() {
+  await SugarNativeAudio.requestOverlayPermission().catch(() => {});
+  setTimeout(() => {
+    void refreshOverlayStatus();
+  }, 1000);
+}
+
+onMounted(() => {
+  void refreshOverlayStatus();
+});
 
 function hexToRgba(hex: string, alpha: number): string {
   const clean = (hex || '#1a2436').replace('#', '');

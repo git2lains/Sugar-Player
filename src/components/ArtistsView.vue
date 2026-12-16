@@ -6,7 +6,8 @@
         <span class="view-sub">{{ t.artists.subtitle }}</span>
       </div>
       <button v-if="player.selectedArtist" class="glass-btn" @click="player.selectedArtist = null">
-        ← {{ t.artists.backToAll }}
+        <SugarIcon name="chevron-left" :size="15" />
+        <span>{{ t.artists.backToAll }}</span>
       </button>
     </div>
 
@@ -14,7 +15,6 @@
       <p>{{ t.artists.empty }}</p>
     </div>
 
-    <!-- Single Artist Detail -->
     <div v-else-if="player.selectedArtist" class="artist-detail">
       <div class="artist-banner glass-panel">
         <div class="artist-avatar">{{ player.selectedArtist.slice(0, 1).toUpperCase() }}</div>
@@ -27,7 +27,8 @@
           class="glass-btn glass-btn--primary"
           @click="player.playTrack(activeArtistTracks[0], activeArtistTracks)"
         >
-          ▶ {{ t.library.playAll }}
+          <SugarIcon name="play" :size="14" />
+          <span>{{ t.library.playAll }}</span>
         </button>
       </div>
 
@@ -49,7 +50,6 @@
       </div>
     </div>
 
-    <!-- Artists Grid -->
     <div v-else class="artists-grid">
       <button
         v-for="entry in filteredArtists"
@@ -69,6 +69,7 @@
 import { computed } from 'vue';
 import { useI18n } from '@/i18n';
 import { usePlayerStore } from '@/stores/playerStore';
+import SugarIcon from '@/components/SugarIcon.vue';
 
 const { t } = useI18n();
 const player = usePlayerStore();
