@@ -75,7 +75,7 @@
                   </div>
                   <div class="salt-info-row">
                     <span class="salt-info-label">{{ t.player.bitrate }}</span>
-                    <span class="salt-info-val">{{ effectiveBitrate ? `${effectiveBitrate} kbps` : '--' }}</span>
+                    <span class="salt-info-val">{{ averageBitrate ? `${averageBitrate} kbps` : '--' }}</span>
                   </div>
                   <div class="salt-info-row">
                     <span class="salt-info-label">{{ t.player.sampleRate }}</span>
@@ -349,6 +349,8 @@ import { useI18n } from '@/i18n';
 import { usePlayerStore } from '@/stores/playerStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import SugarNativeAudio from '@/native/sugarNativeAudio';
+import { getSessionAudioFile } from '@/services/storage';
+import { probeInstantOggBitrate } from '@/utils/audioMetadata';
 import { extractCoverPalette, type ExtractedPalette } from '@/utils/colorExtractor';
 import SugarIcon from '@/components/SugarIcon.vue';
 
@@ -366,7 +368,8 @@ let startY = 0;
 let gestureAxis: 'none' | 'x' | 'y' = 'none';
 
 const liveSampleRate = ref<number>(0);
-const liveBitrate = ref<number>(0);
+const liveAvgBitrate = ref<number>(0);
+const liveInstantBitrate = ref<number>(0);
 let audioRefreshTimer: ReturnType<typeof setInterval> | null = null;
 
 function ensurePagerZeroScroll() {
@@ -474,28 +477,35 @@ async function refreshLiveAudioSpecs() {
   const tr = player.currentTrack;
   if (!tr) {
     liveSampleRate.value = 0;
-    liveBitrate.value = 0;
+    liveAvgBitrate.value = 0;
+    liveInstantBitrate.value = 0;
     return;
   }
 
   let sr = tr.sampleRate || 0;
-  let br = tr.bitrate || 0;
+  const dur = player.duration || tr.duration;
+  let avg = dur > 0 && tr.size > 0 ? Math.round((tr.size * 8) / (dur * 1000)) : tr.bitrate || 0;
+  let instant = 0;
 
   if (tr.nativeUri) {
-    const probed = await SugarNativeAudio.probeAudioTrackSpecs({ uri: tr.nativeUri }).catch(
-      () => ({} as { sampleRate?: number; bitrate?: number })
-    );
+    const probed = await SugarNativeAudio.probeAudioTrackSpecs({
+      uri: tr.nativeUri,
+      position: Math.max(0, player.currentTime)
+    }).catch(() => ({} as { sampleRate?: number; bitrate?: number; instantBitrate?: number }));
     if (probed.sampleRate && probed.sampleRate > 0) sr = probed.sampleRate;
-    if (probed.bitrate && probed.bitrate > 0) br = probed.bitrate;
-  }
-
-  const dur = player.duration || tr.duration;
-  if ((!br || br <= 0) && dur > 0 && tr.size > 0) {
-    br = Math.round((tr.size * 8) / (dur * 1000));
+    if (!avg && probed.bitrate && probed.bitrate > 0) avg = probed.bitrate;
+    if (probed.instantBitrate && probed.instantBitrate > 0) instant = probed.instantBitrate;
+  } else {
+    const sessionFile = getSessionAudioFile(tr.id);
+    if (sessionFile && (tr.format === 'opus' || tr.format === 'ogg') && dur > 0) {
+      const oggInstant = await probeInstantOggBitrate(sessionFile, player.currentTime, dur);
+      if (oggInstant > 0) instant = oggInstant;
+    }
   }
 
   liveSampleRate.value = sr;
-  liveBitrate.value = br;
+  liveAvgBitrate.value = avg;
+  liveInstantBitrate.value = instant || avg;
 }
 
 function startAudioSpecRefreshLoop() {
@@ -549,16 +559,20 @@ const backdropGradientStyle = computed(() => ({
   background: `radial-gradient(circle at 25% 22%, ${palette.value.primary} 0%, transparent 62%), radial-gradient(circle at 80% 78%, ${palette.value.tertiary} 0%, transparent 65%), linear-gradient(180deg, rgba(8,12,20,0.34) 0%, rgba(8,12,20,0.78) 100%)`
 }));
 
-const effectiveBitrate = computed(() => {
-  if (liveBitrate.value > 0) return liveBitrate.value;
+const averageBitrate = computed(() => {
   const tr = player.currentTrack;
   if (!tr) return 0;
-  if (tr.bitrate && tr.bitrate > 0) return tr.bitrate;
   const dur = player.duration || tr.duration;
   if (dur > 0 && tr.size > 0) {
     return Math.round((tr.size * 8) / (dur * 1000));
   }
-  return 0;
+  if (liveAvgBitrate.value > 0) return liveAvgBitrate.value;
+  return tr.bitrate && tr.bitrate > 0 ? tr.bitrate : 0;
+});
+
+const effectiveInstantBitrate = computed(() => {
+  if (liveInstantBitrate.value > 0) return liveInstantBitrate.value;
+  return averageBitrate.value;
 });
 
 const formattedSampleRate = computed(() => {
@@ -578,7 +592,7 @@ const techSpecLine = computed(() => {
   const tr = player.currentTrack;
   if (!tr) return '';
   const parts = [tr.format.toUpperCase()];
-  if (effectiveBitrate.value > 0) parts.push(`${effectiveBitrate.value} kbps`);
+  if (effectiveInstantBitrate.value > 0) parts.push(`${effectiveInstantBitrate.value} kbps`);
   if (formattedSampleRate.value) parts.push(formattedSampleRate.value);
   return parts.join(' · ');
 });

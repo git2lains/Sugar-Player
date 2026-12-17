@@ -7,7 +7,7 @@ import type {
   Playlist,
   Track
 } from '@/types/music';
-import { buildArtistCacheEntries } from '@/utils/artistParser';
+import { buildArtistCacheEntries, cleanTrackTitle } from '@/utils/artistParser';
 import { fuzzySearchTracks } from '@/utils/fuzzySearch';
 import { findActiveLyricIndex } from '@/utils/lrcParser';
 import { unbiasedShuffle } from '@/utils/shuffle';
@@ -113,7 +113,18 @@ export const usePlayerStore = defineStore('player', {
         loadArtistCache(),
         loadPlaylistsFromCache()
       ]);
+      let cleanedAnyTitle = false;
+      for (const tr of tracks) {
+        const cleaned = cleanTrackTitle(tr.title);
+        if (cleaned && cleaned !== tr.title) {
+          tr.title = cleaned;
+          cleanedAnyTitle = true;
+        }
+      }
       this.tracks = tracks;
+      if (cleanedAnyTitle) {
+        void saveTracksToCache(tracks);
+      }
       this.artistCache = artists.length > 0 ? artists : buildArtistCacheEntries(tracks);
       if (tracks.length > 0 && artists.length === 0) {
         void saveArtistCache(this.artistCache);
@@ -293,6 +304,7 @@ export const usePlayerStore = defineStore('player', {
       if (seq !== this.playSeq || this.currentTrackId !== track.id) return;
 
       if (
+        hydrated.title !== track.title ||
         hydrated.embeddedLyrics !== track.embeddedLyrics ||
         hydrated.hasEmbeddedCover !== track.hasEmbeddedCover ||
         hydrated.sampleRate !== track.sampleRate ||

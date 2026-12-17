@@ -33,6 +33,7 @@ import com.getcapacitor.annotation.PermissionCallback;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -461,6 +462,7 @@ public class SugarNativeAudioPlugin extends Plugin {
     @PluginMethod
     public void probeAudioTrackSpecs(PluginCall call) {
         final String uriStr = call.getString("uri", "");
+        final double posSec = call.getDouble("position", -1.0);
         if (uriStr == null || uriStr.isEmpty()) {
             call.resolve(new JSObject());
             return;
@@ -471,10 +473,12 @@ public class SugarNativeAudioPlugin extends Plugin {
             try {
                 extractor.setDataSource(getContext(), Uri.parse(uriStr), null);
                 int count = extractor.getTrackCount();
+                int audioTrackIdx = -1;
                 for (int i = 0; i < count; i++) {
                     MediaFormat fmt = extractor.getTrackFormat(i);
                     String mime = fmt.getString(MediaFormat.KEY_MIME);
                     if (mime != null && mime.startsWith("audio/")) {
+                        audioTrackIdx = i;
                         if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                             ret.put("sampleRate", fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE));
                         }
@@ -483,6 +487,39 @@ public class SugarNativeAudioPlugin extends Plugin {
                             if (br > 0) ret.put("bitrate", Math.round(br / 1000f));
                         }
                         break;
+                    }
+                }
+                if (audioTrackIdx >= 0 && posSec >= 0.0) {
+                    extractor.selectTrack(audioTrackIdx);
+                    long seekUs = Math.max(0L, (long) (posSec * 1_000_000.0));
+                    extractor.seekTo(seekUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+                    ByteBuffer scratch = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                        ? null
+                        : ByteBuffer.allocate(65536);
+                    long firstUs = -1L;
+                    long lastUs = -1L;
+                    long totalBytes = 0L;
+                    int frames = 0;
+                    while (frames < 280) {
+                        long sampleUs = extractor.getSampleTime();
+                        if (sampleUs < 0L) break;
+                        long sampleSize = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                            ? extractor.getSampleSize()
+                            : extractor.readSampleData(scratch, 0);
+                        if (sampleSize <= 0L) break;
+                        if (firstUs < 0L) firstUs = sampleUs;
+                        lastUs = sampleUs;
+                        totalBytes += sampleSize;
+                        frames++;
+                        if (lastUs - firstUs >= 3_000_000L) break;
+                        if (!extractor.advance()) break;
+                    }
+                    if (totalBytes > 0L && lastUs > firstUs) {
+                        double winSec = (lastUs - firstUs) / 1_000_000.0;
+                        int instantKbps = (int) Math.round((totalBytes * 8.0) / (winSec * 1000.0));
+                        if (instantKbps > 0) {
+                            ret.put("instantBitrate", instantKbps);
+                        }
                     }
                 }
             } catch (Throwable ignored) {

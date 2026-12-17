@@ -17,6 +17,13 @@ describe('artistParser', () => {
     const res2 = parseArtistAndTitleFromFilename('【米津玄師】Lemon.mp3');
     expect(res2.artists).toEqual(['米津玄師']);
     expect(res2.title).toBe('Lemon');
+
+    const res3 = parseArtistAndTitleFromFilename('Maroon 5 - Sugar_hires.opus');
+    expect(res3.artists).toEqual(['Maroon 5']);
+    expect(res3.title).toBe('Sugar');
+
+    const res4 = parseArtistAndTitleFromFilename('A - Song [Hi-Res] (24bit-96kHz).flac');
+    expect(res4.title).toBe('Song');
   });
 
   it('builds artist cache entries grouped by parsed artists', () => {

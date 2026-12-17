@@ -9,7 +9,10 @@ export interface SugarNativeAudioPlugin {
   minimizeApp(): Promise<void>;
   getSystemInsets(): Promise<{ top: number; bottom: number }>;
   setSystemBarStyle(options: { lightIcons: boolean }): Promise<void>;
-  probeAudioTrackSpecs(options: { uri: string }): Promise<{ sampleRate?: number; bitrate?: number }>;
+  probeAudioTrackSpecs(options: {
+    uri: string;
+    position?: number;
+  }): Promise<{ sampleRate?: number; bitrate?: number; instantBitrate?: number }>;
   pickScanFolder(): Promise<{ cancelled: boolean; uri?: string; path?: string; name?: string }>;
   readTrackHeaderBytes(options: { uri: string; maxBytes?: number }): Promise<{ base64: string }>;
   scanDeviceAudio(options?: { folders?: string[] }): Promise<{

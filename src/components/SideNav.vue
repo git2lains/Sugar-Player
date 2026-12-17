@@ -80,22 +80,30 @@ const navItems = computed<Array<{ id: ActiveTab; icon: NavIcon; label: string; c
 
 @media (max-width: 820px) {
   .side-nav {
-    position: absolute;
-    left: 8px;
-    right: 8px;
-    bottom: calc(var(--safe-bottom) + 8px);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
     z-index: 21;
     flex-direction: row;
     justify-content: space-around;
-    padding: 6px;
+    padding: 6px 4px calc(var(--safe-bottom) + 6px);
+    border-radius: 0;
+    background: var(--bg-base);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: none;
+    border-top: 1px solid var(--glass-border);
+    box-shadow: none;
   }
   .nav-item {
     flex-direction: column;
-    gap: 4px;
-    padding: 7px 6px;
+    gap: 3px;
+    padding: 6px 6px;
     font-size: 11px;
     flex: 1;
     align-items: center;
+    border-radius: 10px;
   }
   .nav-count {
     display: none;

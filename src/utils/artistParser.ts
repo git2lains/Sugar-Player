@@ -7,6 +7,22 @@ const BRACKET_ARTIST_RE = /^【([^】]+)】\s*(.+)$/;
 const SPACED_DASH_RE = /^(.+?)\s+[-–—]\s+(.+)$/;
 const HALF_SPACED_DASH_RE = /^(.+?)(?:\s+[-–—]\s*|\s*[-–—]\s+)(.+)$/;
 const UNSPACED_DASH_RE = /^([^-–—]+?)[-–—]([^-–—]+)$/;
+const QUALITY_BRACKET_SUFFIX_RE =
+  /\s*[\[\(【（]\s*(?:hi-?res|hires|sq|hq|flac|lossless|master|mqa|dsd\d*|24\s*bit(?:[\/\-\s_]*\d+(?:\.\d+)?\s*khz)?|16\s*bit(?:[\/\-\s_]*\d+(?:\.\d+)?\s*khz)?|母带|无损|高解析)\s*[\]\)】）]\s*$/i;
+const QUALITY_TOKEN_SUFFIX_RE =
+  /(?:[\s_-]+(?:hi-?res|hires|lossless|24bit(?:[_\-\s]*\d+(?:\.\d+)?khz)?|16bit(?:[_\-\s]*\d+(?:\.\d+)?khz)?|mqa|master|sq|hq|flac|dsd\d*))$/i;
+
+export function cleanTrackTitle(rawTitle: string): string {
+  let s = rawTitle.trim();
+  if (!s) return '';
+  let prev = '';
+  while (s !== prev) {
+    prev = s;
+    s = s.replace(QUALITY_BRACKET_SUFFIX_RE, '').trim();
+    s = s.replace(QUALITY_TOKEN_SUFFIX_RE, '').trim();
+  }
+  return s || rawTitle.trim();
+}
 
 export interface ParsedFilenameInfo {
   title: string;
@@ -55,7 +71,7 @@ export function parseArtistAndTitleFromFilename(fileName: string): ParsedFilenam
 
   if (match) {
     const artistRaw = match[1].trim();
-    const title = match[2].trim() || stripped;
+    const title = cleanTrackTitle(match[2].trim() || stripped);
     const artists = splitArtists(artistRaw);
     return {
       title,
@@ -65,7 +81,7 @@ export function parseArtistAndTitleFromFilename(fileName: string): ParsedFilenam
   }
 
   return {
-    title: stripped || withoutExt || fileName,
+    title: cleanTrackTitle(stripped || withoutExt || fileName),
     artist: 'Unknown Artist',
     artists: ['Unknown Artist']
   };

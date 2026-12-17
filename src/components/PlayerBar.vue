@@ -299,9 +299,10 @@ function toggleDesktopLyrics() {
 
 @media (max-width: 820px) {
   .player-bar {
-    left: 10px;
-    right: 10px;
-    bottom: calc(var(--safe-bottom) + 68px);
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(var(--safe-bottom) + 74px);
     grid-template-columns: 1fr auto auto;
     padding: 8px 12px;
     border-radius: 999px;

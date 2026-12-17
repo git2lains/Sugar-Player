@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import type { Track } from '@/types/music';
-import { parseArtistAndTitleFromFilename, splitArtists } from '@/utils/artistParser';
+import { cleanTrackTitle, parseArtistAndTitleFromFilename, splitArtists } from '@/utils/artistParser';
 import {
   detectAudioFormat,
   extractAudioMetadata,
@@ -222,11 +222,19 @@ export async function scanNativeMobileLibrary(folderFilters?: string[]): Promise
           ? splitArtists(item.artist)
           : ['Unknown Artist'];
 
+    const rawBase = item.name.replace(/\.[^.]+$/, '').trim();
+    const rawMediaTitle = item.title?.trim() || '';
+    const useMediaTitle =
+      rawMediaTitle.length > 0 &&
+      rawMediaTitle.toLowerCase() !== '<unknown>' &&
+      rawMediaTitle.toLowerCase() !== rawBase.toLowerCase();
+    const title = cleanTrackTitle(useMediaTitle ? rawMediaTitle : parsedName.title || item.name);
+
     tracks.push({
       id: stableTrackId(item.path || item.uri, item.size || 0, 0),
       fileName: item.name,
       relativePath: item.path || item.name,
-      title: parsedName.title || item.title || item.name,
+      title,
       artist: artists.join(' / '),
       artists,
       album: item.album || 'Device Music',
@@ -257,15 +265,17 @@ function base64ToUint8(b64: string): Uint8Array {
  * for both Web File objects and Android/iOS nativeUri tracks on playback.
  */
 export async function hydrateTrackMetadataOnDemand(track: Track): Promise<Track> {
+  const cleanedInitialTitle = cleanTrackTitle(track.title);
   if (track.embeddedLyrics && track.hasEmbeddedCover) {
-    return track;
+    return cleanedInitialTitle !== track.title ? { ...track, title: cleanedInitialTitle } : track;
   }
 
-  let updated = { ...track };
+  let updated = { ...track, title: cleanedInitialTitle };
   try {
     const sessionFile = getSessionAudioFile(track.id);
     if (sessionFile) {
       const meta = await extractAudioMetadata(sessionFile, track.format, 12 * 1024 * 1024);
+      if (meta.title?.trim()) updated.title = cleanTrackTitle(meta.title.trim());
       if (meta.lyrics && !updated.embeddedLyrics) {
         updated.embeddedLyrics = meta.lyrics;
       }
@@ -292,6 +302,7 @@ export async function hydrateTrackMetadataOnDemand(track: Track): Promise<Track>
         if (!res.base64) break;
         const bytes = base64ToUint8(res.base64);
         const meta = parseAudioMetadataFromBytes(bytes, track.format);
+        if (meta.title?.trim()) updated.title = cleanTrackTitle(meta.title.trim());
         if (meta.lyrics && !updated.embeddedLyrics) {
           updated.embeddedLyrics = meta.lyrics;
         }

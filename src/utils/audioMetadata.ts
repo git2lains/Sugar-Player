@@ -536,3 +536,65 @@ export async function extractAudioMetadata(
     return {};
   }
 }
+
+/**
+ * Sample instantaneous bitrate (in kbps) around a playback position for Ogg/Opus Web files.
+ */
+export async function probeInstantOggBitrate(
+  file: Blob,
+  positionSec: number,
+  durationSec: number
+): Promise<number> {
+  if (!file || file.size <= 0 || durationSec <= 0) return 0;
+  try {
+    const ratio = Math.max(0, Math.min(0.96, positionSec / durationSec));
+    const start = Math.floor(file.size * ratio);
+    const end = Math.min(file.size, start + 64 * 1024);
+    const bytes = await readSliceAsUint8Array(file, start, end);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+    let firstGranule = -1;
+    let lastGranule = -1;
+    let totalBytes = 0;
+
+    for (let i = 0; i + 27 <= bytes.length; i++) {
+      if (
+        bytes[i] === 0x4f &&
+        bytes[i + 1] === 0x67 &&
+        bytes[i + 2] === 0x67 &&
+        bytes[i + 3] === 0x53
+      ) {
+        const granuleLow = view.getUint32(i + 6, true);
+        const granuleHigh = view.getUint32(i + 10, true);
+        const granule = granuleHigh * 0x1_0000_0000 + granuleLow;
+        const pageSegments = bytes[i + 26];
+        if (i + 27 + pageSegments > bytes.length) break;
+        let pagePayload = 0;
+        for (let s = 0; s < pageSegments; s++) {
+          pagePayload += bytes[i + 27 + s];
+        }
+        const pageTotal = 27 + pageSegments + pagePayload;
+        if (i + pageTotal > bytes.length) break;
+
+        if (granule > 0) {
+          if (firstGranule < 0) firstGranule = granule;
+          if (granule > firstGranule) {
+            totalBytes += pageTotal;
+            lastGranule = granule;
+          }
+        }
+        i += pageTotal - 1;
+      }
+    }
+
+    if (firstGranule >= 0 && lastGranule > firstGranule && totalBytes > 0) {
+      const winSec = (lastGranule - firstGranule) / 48000;
+      if (winSec > 0.05) {
+        return Math.round((totalBytes * 8) / (winSec * 1000));
+      }
+    }
+  } catch {
+    // Fallback cleanly
+  }
+  return 0;
+}

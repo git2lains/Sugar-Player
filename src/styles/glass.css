@@ -4,6 +4,20 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+input,
+label,
+[role='button'] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+button:focus:not(:focus-visible) {
+  outline: none;
 }
 
 html,
@@ -370,6 +384,6 @@ body,
     grid-template-rows: 1fr;
   }
   .main-content {
-    padding: 12px 12px calc(var(--safe-bottom) + 148px);
+    padding: 12px 12px calc(var(--safe-bottom) + 162px);
   }
 }
