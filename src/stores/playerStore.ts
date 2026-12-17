@@ -68,6 +68,7 @@ export const usePlayerStore = defineStore('player', {
       url: ''
     } as CoverResult,
     isTranslatingLyrics: false,
+    showLyricTranslation: true,
     lastSyncedLyricKey: '',
     playSeq: 0,
     toastMessage: ''
@@ -334,6 +335,7 @@ export const usePlayerStore = defineStore('player', {
       }
       this.currentCover = coverRes;
       this.currentLyrics = lyricRes;
+      this.showLyricTranslation = true;
       audioEngine.updateCoverForSystemMedia(coverRes.url);
       this.syncSystemLyric(true);
     },
@@ -370,6 +372,7 @@ export const usePlayerStore = defineStore('player', {
           hasTranslation: lines.some((l) => Boolean(l.translation)),
           neteaseId: res.neteaseId
         };
+        this.showLyricTranslation = true;
         this.syncSystemLyric(true);
       } finally {
         this.isTranslatingLyrics = false;
@@ -380,7 +383,7 @@ export const usePlayerStore = defineStore('player', {
       const settings = useSettingsStore();
       const line = this.activeLyricLine;
       const text = line?.text || this.currentTrack?.title || '';
-      const trans = line?.translation;
+      const trans = this.showLyricTranslation ? line?.translation : undefined;
       const key = `${text}::${trans || ''}`;
       if (!force && key === this.lastSyncedLyricKey) return;
       this.lastSyncedLyricKey = key;
@@ -563,6 +566,11 @@ export const usePlayerStore = defineStore('player', {
 
     async translateCurrentLyrics(): Promise<void> {
       if (!this.currentTrack || this.currentLyrics.lines.length === 0) return;
+      if (this.currentLyrics.hasTranslation) {
+        this.showLyricTranslation = !this.showLyricTranslation;
+        this.syncSystemLyric(true);
+        return;
+      }
       const settings = useSettingsStore();
       this.isTranslatingLyrics = true;
       try {
@@ -577,7 +585,8 @@ export const usePlayerStore = defineStore('player', {
           lines: translated,
           hasTranslation: translated.some((l) => Boolean(l.translation))
         };
-        this.syncSystemLyric();
+        this.showLyricTranslation = true;
+        this.syncSystemLyric(true);
       } finally {
         this.isTranslatingLyrics = false;
       }

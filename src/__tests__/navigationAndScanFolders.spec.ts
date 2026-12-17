@@ -73,4 +73,39 @@ describe('Back navigation & scan folder management', () => {
     expect(settings.scanFolders).toHaveLength(1);
     expect(settings.scanFolders[0].name).toBe('OPUS');
   });
+
+  it('toggles translated lyrics visibility off and back on without losing translations', async () => {
+    const player = usePlayerStore();
+    player.currentTrackId = 't1';
+    player.tracks = [
+      {
+        id: 't1',
+        fileName: 'Song.opus',
+        relativePath: 'Song.opus',
+        title: 'Song',
+        artist: 'Artist',
+        artists: ['Artist'],
+        album: 'Album',
+        duration: 180,
+        format: 'opus',
+        size: 1024,
+        lastModified: 1,
+        folderName: 'Music'
+      }
+    ];
+    player.currentLyrics = {
+      source: 'online',
+      rawLrc: '[00:01.00]Hello',
+      lines: [{ time: 1, text: 'Hello', translation: '你好' }],
+      hasTranslation: true
+    };
+    player.showLyricTranslation = true;
+
+    await player.translateCurrentLyrics();
+    expect(player.showLyricTranslation).toBe(false);
+    expect(player.currentLyrics.lines[0].translation).toBe('你好');
+
+    await player.translateCurrentLyrics();
+    expect(player.showLyricTranslation).toBe(true);
+  });
 });

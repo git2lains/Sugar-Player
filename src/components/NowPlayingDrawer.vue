@@ -141,7 +141,10 @@
                     <div class="salt-mini-line--active">
                       {{ player.activeLyricLine?.text || (player.currentLyrics.lines.length ? '...' : t.player.noLyrics) }}
                     </div>
-                    <div v-if="player.activeLyricLine?.translation" class="salt-mini-line--trans">
+                    <div
+                      v-if="player.showLyricTranslation && player.activeLyricLine?.translation"
+                      class="salt-mini-line--trans"
+                    >
                       {{ player.activeLyricLine.translation }}
                     </div>
                     <div v-if="nextLyricText" class="salt-mini-line--sub">
@@ -181,7 +184,9 @@
                   @click="player.seekTo(line.time)"
                 >
                   <div class="salt-lyric-text">{{ line.text }}</div>
-                  <div v-if="line.translation" class="salt-lyric-trans">{{ line.translation }}</div>
+                  <div v-if="player.showLyricTranslation && line.translation" class="salt-lyric-trans">
+                    {{ line.translation }}
+                  </div>
                 </div>
 
                 <div v-if="player.currentLyrics.lines.length > 0" class="salt-lyric-toolbar">
@@ -199,7 +204,7 @@
                       {{
                         player.isTranslatingLyrics
                           ? t.player.translating
-                          : player.currentLyrics.hasTranslation
+                          : player.currentLyrics.hasTranslation && player.showLyricTranslation
                             ? t.player.translated
                             : t.player.translateLyrics
                       }}
@@ -319,7 +324,8 @@
                 </label>
                 <button
                   v-if="player.currentLyrics.lines.length > 0"
-                  class="glass-btn glass-btn--primary"
+                  class="glass-btn"
+                  :class="{ 'glass-btn--primary': player.currentLyrics.hasTranslation && player.showLyricTranslation }"
                   :disabled="player.isTranslatingLyrics"
                   @click="player.translateCurrentLyrics()"
                 >
@@ -328,7 +334,7 @@
                     {{
                       player.isTranslatingLyrics
                         ? t.player.translating
-                        : player.currentLyrics.hasTranslation
+                        : player.currentLyrics.hasTranslation && player.showLyricTranslation
                           ? t.player.translated
                           : t.player.translateLyrics
                     }}
@@ -705,7 +711,7 @@ async function onUploadLrc(e: Event) {
   height: 100%;
   max-width: 980px;
   margin: 0 auto;
-  padding: calc(var(--safe-top) + 12px) 20px calc(var(--safe-bottom) + 16px);
+  padding: calc(var(--safe-top) + 12px) 0 calc(var(--safe-bottom) + 16px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -717,6 +723,7 @@ async function onUploadLrc(e: Event) {
   grid-template-columns: 40px 1fr 40px;
   align-items: center;
   gap: 8px;
+  padding: 0 20px;
   flex-shrink: 0;
 }
 
@@ -797,9 +804,10 @@ async function onUploadLrc(e: Event) {
   min-width: 0;
   height: 100%;
   min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: 4px 2px;
+  padding: 4px 20px;
 }
 
 /* PAGE 0: File Info Card */
@@ -1120,6 +1128,7 @@ async function onUploadLrc(e: Event) {
   gap: 10px;
   max-width: 560px;
   width: 100%;
+  padding: 0 20px;
   margin: 0 auto;
   flex-shrink: 0;
 }
