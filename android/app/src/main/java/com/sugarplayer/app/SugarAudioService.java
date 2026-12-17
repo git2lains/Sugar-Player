@@ -46,6 +46,11 @@ public class SugarAudioService extends Service {
     private long lastDurationMs = 0;
     private Bitmap currentCover = null;
     private boolean foregroundStarted = false;
+    private static volatile Bitmap pendingCoverBitmap = null;
+
+    public static void setPendingCoverBitmap(@Nullable Bitmap bmp) {
+        pendingCoverBitmap = bmp;
+    }
 
     public interface CommandCallback {
         void onCommand(String action, long positionMs);
@@ -273,16 +278,17 @@ public class SugarAudioService extends Service {
         if (durationMs > 0) lastDurationMs = durationMs;
         long positionMs = intent.getLongExtra("positionMs", 0);
 
-        String coverBase64 = intent.getStringExtra("coverBase64");
-        if (coverBase64 != null && !coverBase64.isEmpty()) {
-            try {
-                byte[] decoded = Base64.decode(coverBase64, Base64.DEFAULT);
-                Bitmap bmp = BitmapFactory.decodeByteArray(decoded, 0, decoded.length);
-                if (bmp != null) {
-                    currentCover = bmp;
-                    shouldNotify = true;
-                }
-            } catch (Exception ignored) {}
+        if (intent.getBooleanExtra("hasCoverBitmap", false)) {
+            Bitmap bmp = pendingCoverBitmap;
+            if (bmp != null && !bmp.isRecycled()) {
+                currentCover = bmp;
+                shouldNotify = true;
+            }
+        } else if (intent.getBooleanExtra("clearCover", false)) {
+            if (currentCover != null) {
+                currentCover = null;
+                shouldNotify = true;
+            }
         }
 
         updateMediaSession(lastDurationMs, positionMs);

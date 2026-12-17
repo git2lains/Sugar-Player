@@ -6,11 +6,12 @@ import android.content.ContentUris;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
 import android.provider.Settings;
-
 import android.util.Base64;
 
 import androidx.core.content.ContextCompat;
@@ -28,6 +29,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @CapacitorPlugin(
     name = "SugarNativeAudio",
@@ -46,6 +50,9 @@ import java.util.List;
     }
 )
 public class SugarNativeAudioPlugin extends Plugin {
+
+    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+    private final AtomicInteger headerReadSeq = new AtomicInteger(0);
 
     private static final List<String> EXCLUDED_PATH_FRAGMENTS = Arrays.asList(
         "/android/data/",
@@ -281,32 +288,60 @@ public class SugarNativeAudioPlugin extends Plugin {
 
     @PluginMethod
     public void readTrackHeaderBytes(PluginCall call) {
-        String uriStr = call.getString("uri", "");
-        int maxBytes = call.getInt("maxBytes", 8 * 1024 * 1024);
+        final String uriStr = call.getString("uri", "");
+        final int maxBytes = Math.min(call.getInt("maxBytes", 512 * 1024), 8 * 1024 * 1024);
         if (uriStr == null || uriStr.isEmpty()) {
             call.resolve(new JSObject().put("base64", ""));
             return;
         }
-        try (InputStream is = getContext().getContentResolver().openInputStream(Uri.parse(uriStr))) {
-            if (is == null) {
+        final int seq = headerReadSeq.incrementAndGet();
+        ioExecutor.execute(() -> {
+            // Skip stale queued reads if user rapidly shuffled to another track
+            if (seq != headerReadSeq.get()) {
                 call.resolve(new JSObject().put("base64", ""));
                 return;
             }
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            byte[] buf = new byte[16384];
-            int total = 0;
-            while (total < maxBytes) {
-                int toRead = Math.min(buf.length, maxBytes - total);
-                int read = is.read(buf, 0, toRead);
-                if (read == -1) break;
-                baos.write(buf, 0, read);
-                total += read;
+            try (InputStream is = getContext().getContentResolver().openInputStream(Uri.parse(uriStr))) {
+                if (is == null) {
+                    call.resolve(new JSObject().put("base64", ""));
+                    return;
+                }
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int total = 0;
+                while (total < maxBytes) {
+                    if (seq != headerReadSeq.get()) {
+                        call.resolve(new JSObject().put("base64", ""));
+                        return;
+                    }
+                    int toRead = Math.min(buf.length, maxBytes - total);
+                    int read = is.read(buf, 0, toRead);
+                    if (read == -1) break;
+                    baos.write(buf, 0, read);
+                    total += read;
+                }
+                String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                call.resolve(new JSObject().put("base64", b64));
+            } catch (Throwable e) {
+                call.resolve(new JSObject().put("base64", ""));
             }
-            String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
-            call.resolve(new JSObject().put("base64", b64));
-        } catch (Exception e) {
-            call.resolve(new JSObject().put("base64", ""));
+        });
+    }
+
+    private Bitmap decodeSampledBitmap(byte[] data, int maxDim) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+        int sampleSize = 1;
+        int h = bounds.outHeight;
+        int w = bounds.outWidth;
+        while (h / sampleSize > maxDim || w / sampleSize > maxDim) {
+            sampleSize *= 2;
         }
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sampleSize;
+        opts.inPreferredConfig = Bitmap.Config.RGB_565;
+        return BitmapFactory.decodeByteArray(data, 0, data.length, opts);
     }
 
     @PluginMethod
@@ -319,9 +354,18 @@ public class SugarNativeAudioPlugin extends Plugin {
         svc.putExtra("isPlaying", Boolean.TRUE.equals(call.getBoolean("isPlaying", false)));
         svc.putExtra("durationMs", (long) (call.getDouble("duration", 0.0) * 1000));
         svc.putExtra("positionMs", (long) (call.getDouble("position", 0.0) * 1000));
+
+        // Decode and pass cover bitmap in-process (never via Binder Intent extras to avoid TransactionTooLargeException)
         String coverB64 = call.getString("coverBase64", "");
         if (coverB64 != null && !coverB64.isEmpty()) {
-            svc.putExtra("coverBase64", coverB64);
+            try {
+                byte[] decoded = Base64.decode(coverB64, Base64.DEFAULT);
+                Bitmap bmp = decodeSampledBitmap(decoded, 512);
+                if (bmp != null) {
+                    SugarAudioService.setPendingCoverBitmap(bmp);
+                    svc.putExtra("hasCoverBitmap", true);
+                }
+            } catch (Throwable ignored) {}
         }
         startForegroundCompat(svc);
         call.resolve();
@@ -357,10 +401,14 @@ public class SugarNativeAudioPlugin extends Plugin {
     }
 
     private void startForegroundCompat(Intent svc) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getContext().startForegroundService(svc);
-        } else {
-            getContext().startService(svc);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                getContext().startForegroundService(svc);
+            } else {
+                getContext().startService(svc);
+            }
+        } catch (Exception ignored) {
+            // Prevent ForegroundServiceStartNotAllowedException / Binder crash on rapid transitions
         }
     }
 }

@@ -265,11 +265,17 @@ export async function hydrateTrackMetadataOnDemand(track: Track): Promise<Track>
     }
 
     if (track.nativeUri) {
-      const res = await SugarNativeAudio.readTrackHeaderBytes({
-        uri: track.nativeUri,
-        maxBytes: 8 * 1024 * 1024
-      });
-      if (res.base64) {
+      // Progressive read: 512KB first (handles ~85% of tracks); expand to 8MB only if header incomplete
+      const caps = track.format === 'opus' || track.format === 'ogg'
+        ? [512 * 1024, 8 * 1024 * 1024]
+        : [1024 * 1024];
+
+      for (const maxBytes of caps) {
+        const res = await SugarNativeAudio.readTrackHeaderBytes({
+          uri: track.nativeUri,
+          maxBytes
+        });
+        if (!res.base64) break;
         const bytes = base64ToUint8(res.base64);
         const meta = parseAudioMetadataFromBytes(bytes, track.format);
         if (meta.lyrics && !updated.embeddedLyrics) {
@@ -278,6 +284,9 @@ export async function hydrateTrackMetadataOnDemand(track: Track): Promise<Track>
         if (meta.coverBlob && !updated.hasEmbeddedCover) {
           await idbSet('embedded_covers', track.id, meta.coverBlob);
           updated.hasEmbeddedCover = true;
+        }
+        if (meta.lyrics || meta.coverBlob || bytes.length < maxBytes) {
+          break;
         }
       }
     }

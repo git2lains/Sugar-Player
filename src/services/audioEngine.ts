@@ -26,6 +26,7 @@ class SugarAudioEngine {
   private currentCoverBase64 = '';
   private currentLyricText = '';
   private lastNativeStateSyncMs = 0;
+  private loadSeq = 0;
 
   public init(callbacks: AudioEngineCallbacks): void {
     this.callbacks = callbacks;
@@ -81,12 +82,14 @@ class SugarAudioEngine {
 
   public async loadAndPlay(track: Track, simulateIosOpus: boolean): Promise<boolean> {
     if (!this.audio) return false;
+    const seq = ++this.loadSeq;
     this.currentTrack = track;
     this.currentCoverBase64 = '';
 
     // Check iOS Opus FFmpeg requirement
     if (track.format === 'opus' && shouldPromptIosOpusFfmpeg(simulateIosOpus)) {
       const cached = await isFfmpegCoreCached();
+      if (seq !== this.loadSeq) return false;
       if (!cached) {
         this.callbacks?.onOpusNeedsFfmpeg(track);
         return false;
@@ -94,6 +97,7 @@ class SugarAudioEngine {
     }
 
     let sourceUrl = '';
+    let newBlobUrl: string | null = null;
     const sessionFile = getSessionAudioFile(track.id);
 
     if (sessionFile) {
@@ -106,11 +110,9 @@ class SugarAudioEngine {
           return false;
         }
       }
-      if (this.currentBlobUrl) {
-        URL.revokeObjectURL(this.currentBlobUrl);
-      }
-      this.currentBlobUrl = URL.createObjectURL(playableBlob);
-      sourceUrl = this.currentBlobUrl;
+      if (seq !== this.loadSeq) return false;
+      newBlobUrl = URL.createObjectURL(playableBlob);
+      sourceUrl = newBlobUrl;
     } else if (track.nativeUri) {
       sourceUrl = Capacitor.convertFileSrc(track.nativeUri);
     } else {
@@ -120,10 +122,30 @@ class SugarAudioEngine {
 
     this.eq.initAndConnect(this.audio);
     await this.eq.resumeContext();
+    if (seq !== this.loadSeq) {
+      if (newBlobUrl) URL.revokeObjectURL(newBlobUrl);
+      return false;
+    }
+
+    const oldBlobUrl = this.currentBlobUrl;
+    this.currentBlobUrl = newBlobUrl;
 
     this.audio.src = sourceUrl;
     this.audio.load();
-    await this.audio.play();
+    if (oldBlobUrl && oldBlobUrl !== newBlobUrl) {
+      URL.revokeObjectURL(oldBlobUrl);
+    }
+
+    try {
+      await this.audio.play();
+    } catch (err) {
+      // Rapid track switching interrupts previous play() with AbortError; ignore gracefully
+      if ((err as Error)?.name === 'AbortError' || seq !== this.loadSeq) {
+        return false;
+      }
+      throw err;
+    }
+    if (seq !== this.loadSeq) return false;
     this.syncMediaSessionMetadata();
     return true;
   }
@@ -166,6 +188,30 @@ class SugarAudioEngine {
 
   private async blobUrlToBase64(url: string): Promise<string> {
     try {
+      // Downscale cover image to <= 384px JPEG (~25KB) so Capacitor bridge & Binder stay lightweight
+      if (typeof document !== 'undefined') {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.crossOrigin = 'anonymous';
+          el.onload = () => resolve(el);
+          el.onerror = reject;
+          el.src = url;
+        });
+        const maxDim = 384;
+        const scale = Math.min(1, maxDim / Math.max(img.width || maxDim, img.height || maxDim));
+        const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+        const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          const commaIdx = dataUrl.indexOf(',');
+          if (commaIdx >= 0) return dataUrl.slice(commaIdx + 1);
+        }
+      }
       const res = await fetch(url);
       const blob = await res.blob();
       return await new Promise<string>((resolve) => {

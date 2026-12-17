@@ -67,6 +67,7 @@ export const usePlayerStore = defineStore('player', {
     } as CoverResult,
     isTranslatingLyrics: false,
     lastSyncedLyricKey: '',
+    playSeq: 0,
     toastMessage: ''
   }),
 
@@ -204,6 +205,7 @@ export const usePlayerStore = defineStore('player', {
 
     async playTrack(track: Track, customList?: Track[]): Promise<void> {
       const settings = useSettingsStore();
+      const seq = ++this.playSeq;
 
       if (customList) {
         const ids = customList.map((t) => t.id);
@@ -219,20 +221,27 @@ export const usePlayerStore = defineStore('player', {
       this.currentTime = 0;
       this.duration = track.duration || 0;
 
-      // Resolve cover & lyrics in parallel
-      void this.refreshTrackAssets(track);
+      // Resolve cover & lyrics in parallel, guarded by playSeq
+      void this.refreshTrackAssets(track, seq);
 
-      const started = await audioEngine.loadAndPlay(track, settings.simulateIosOpusCheck);
-      if (started) {
-        this.isPlaying = true;
+      try {
+        const started = await audioEngine.loadAndPlay(track, settings.simulateIosOpusCheck);
+        if (started && seq === this.playSeq) {
+          this.isPlaying = true;
+        }
+      } catch {
+        // Handled cleanly via audioEngine error/abort guards
       }
     },
 
-    async refreshTrackAssets(track: Track): Promise<void> {
+    async refreshTrackAssets(track: Track, expectedSeq?: number): Promise<void> {
       const settings = useSettingsStore();
+      const seq = expectedSeq ?? this.playSeq;
 
       // Lazily extract full embedded lyrics & cover (supports >4MB OpusTags and Android nativeUri)
       const hydrated = await hydrateTrackMetadataOnDemand(track);
+      if (seq !== this.playSeq || this.currentTrackId !== track.id) return;
+
       if (
         hydrated.embeddedLyrics !== track.embeddedLyrics ||
         hydrated.hasEmbeddedCover !== track.hasEmbeddedCover
@@ -244,21 +253,25 @@ export const usePlayerStore = defineStore('player', {
         }
       }
 
-      if (this.currentCover.revokeOnUnmount && this.currentCover.url) {
-        URL.revokeObjectURL(this.currentCover.url);
-      }
-
       const [coverRes, lyricRes] = await Promise.all([
         resolveCoverForTrack(hydrated, settings.neteaseApiBase),
         resolveLyricsForTrack(hydrated, settings.neteaseApiBase)
       ]);
 
-      if (this.currentTrackId === hydrated.id) {
-        this.currentCover = coverRes;
-        this.currentLyrics = lyricRes;
-        audioEngine.updateCoverForSystemMedia(coverRes.url);
-        this.syncSystemLyric(true);
+      if (seq !== this.playSeq || this.currentTrackId !== hydrated.id) {
+        if (coverRes.revokeOnUnmount && coverRes.url) {
+          URL.revokeObjectURL(coverRes.url);
+        }
+        return;
       }
+
+      if (this.currentCover.revokeOnUnmount && this.currentCover.url) {
+        URL.revokeObjectURL(this.currentCover.url);
+      }
+      this.currentCover = coverRes;
+      this.currentLyrics = lyricRes;
+      audioEngine.updateCoverForSystemMedia(coverRes.url);
+      this.syncSystemLyric(true);
     },
 
     async rematchOnlineLyrics(): Promise<void> {

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { reactive } from 'vue';
+import { createPinia, setActivePinia } from 'pinia';
 import { describe, expect, it } from 'vitest';
 import { buildArtistCacheEntries, parseArtistAndTitleFromFilename } from '@/utils/artistParser';
 import { extractAudioMetadata } from '@/utils/audioMetadata';
@@ -11,6 +12,7 @@ import {
   saveArtistCache,
   saveTracksToCache
 } from '@/services/storage';
+import { usePlayerStore } from '@/stores/playerStore';
 import type { Track } from '@/types/music';
 
 const DATASET_DIR = 'D:\\lains\\Desktop\\OPUS';
@@ -86,5 +88,35 @@ describe.skipIf(!hasDataset)('D:\\lains\\Desktop\\OPUS real dataset verification
       const lines = parseLrc(meta.lyrics!);
       expect(lines.length, `${fileName} should parse > 5 lyric lines`).toBeGreaterThan(5);
     }
+  });
+
+  it('survives 25 rapid consecutive shufflePlayAll() calls across 649 tracks without uncaught rejection', async () => {
+    setActivePinia(createPinia());
+    const player = usePlayerStore();
+    const files = fs.readdirSync(DATASET_DIR).filter((f) => f.endsWith('.opus'));
+    player.tracks = files.map((fileName, idx) => {
+      const parsed = parseArtistAndTitleFromFilename(fileName);
+      return {
+        id: `opus_${idx}`,
+        fileName,
+        relativePath: fileName,
+        title: parsed.title,
+        artist: parsed.artist,
+        artists: parsed.artists,
+        album: 'OPUS Collection',
+        duration: 210,
+        format: 'opus',
+        size: 5_000_000,
+        lastModified: 1,
+        folderName: 'OPUS',
+        nativeUri: `content://media/external/audio/media/${idx}`
+      };
+    });
+
+    await expect(
+      Promise.all(Array.from({ length: 25 }, () => player.shufflePlayAll()))
+    ).resolves.toBeDefined();
+    expect(player.queueTrackIds.length).toBe(files.length);
+    expect(player.currentTrackId).toBe(player.queueTrackIds[0]);
   });
 });
