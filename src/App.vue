@@ -17,7 +17,7 @@
     <div class="app-body">
       <SideNav />
 
-      <main class="main-content glass-panel">
+      <main class="main-content glass-surface">
         <PermissionBanner />
 
         <transition name="view-fade" mode="out-in">

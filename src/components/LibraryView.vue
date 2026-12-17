@@ -1,36 +1,34 @@
 <template>
   <section class="library-view">
-    <div class="view-header">
-      <div>
-        <h2 class="view-title">{{ t.library.title }}</h2>
-        <span class="view-sub">{{ player.filteredTracks.length }} {{ t.library.countSuffix }}</span>
-      </div>
-
-      <div class="header-actions">
+    <div class="library-sticky-header">
+      <div class="sticky-top-row">
         <button
           v-if="player.tracks.length > 0"
-          class="glass-btn glass-btn--primary"
-          @click="playAll"
-        >
-          <SugarIcon name="play" :size="14" />
-          <span>{{ t.library.playAll }}</span>
-        </button>
-        <button
-          v-if="player.tracks.length > 0"
-          class="glass-btn"
+          class="floating-glass-pill shuffle-count-pill"
+          :title="t.library.shuffleAll"
           @click="player.shufflePlayAll()"
         >
-          <SugarIcon name="shuffle" :size="14" />
-          <span>{{ t.library.shuffleAll }}</span>
+          <SugarIcon name="shuffle" :size="16" />
+          <span>{{ player.filteredTracks.length }}</span>
         </button>
-        <button
-          v-if="player.tracks.length > 0"
-          class="glass-btn glass-btn--danger"
-          @click="player.clearLibrary()"
-        >
-          <SugarIcon name="trash" :size="14" />
-          <span class="hide-sm">{{ t.library.clearLibrary }}</span>
-        </button>
+        <div v-else class="floating-glass-pill title-pill">
+          <span>{{ t.library.title }}</span>
+        </div>
+
+        <div v-if="player.tracks.length > 0" class="floating-glass-pill right-actions-pill">
+          <button class="pill-inner-btn" :title="t.library.playAll" @click="playAll">
+            <SugarIcon name="play" :size="15" />
+            <span class="hide-sm">{{ t.library.playAll }}</span>
+          </button>
+          <span class="pill-sep"></span>
+          <button
+            class="pill-inner-btn pill-inner-btn--danger"
+            :title="t.library.clearLibrary"
+            @click="player.clearLibrary()"
+          >
+            <SugarIcon name="trash" :size="15" />
+          </button>
+        </div>
       </div>
     </div>
 
@@ -316,47 +314,82 @@ async function saveLyricDraft() {
 </script>
 
 <style scoped>
-.view-header {
+.library-sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 10px;
+  pointer-events: none;
+}
+
+.sticky-top-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 10px;
 }
 
-.view-title {
-  margin: 0;
-  font-size: 20px;
+.shuffle-count-pill,
+.right-actions-pill,
+.title-pill {
+  pointer-events: auto;
+  height: 38px;
 }
 
-.view-sub {
-  font-size: 12.5px;
-  color: var(--text-muted);
+.right-actions-pill {
+  padding: 4px 10px;
+  gap: 6px;
 }
 
-.header-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+.pill-inner-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  transition: background-color 0.2s ease, transform 0.2s ease;
+}
+
+.pill-inner-btn:hover {
+  background: var(--glass-bg-hover);
+}
+
+.pill-inner-btn--danger {
+  color: var(--danger);
+}
+
+.pill-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--glass-border-strong);
 }
 
 .format-filters {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .filter-chip {
-  padding: 5px 12px;
+  padding: 4px 11px;
   border-radius: 999px;
   border: 1px solid var(--glass-border);
-  background: transparent;
+  background: var(--glass-bg);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .filter-chip--active {

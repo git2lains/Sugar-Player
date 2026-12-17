@@ -131,6 +131,11 @@ function toggleDesktopLyrics() {
 
 <style scoped>
 .player-bar {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  z-index: 20;
   display: grid;
   grid-template-columns: 1fr 1.6fr 1fr;
   align-items: center;
@@ -292,8 +297,11 @@ function toggleDesktopLyrics() {
   accent-color: var(--text-primary);
 }
 
-@media (max-width: 780px) {
+@media (max-width: 820px) {
   .player-bar {
+    left: 10px;
+    right: 10px;
+    bottom: calc(64px + max(8px, env(safe-area-inset-bottom)));
     grid-template-columns: 1fr auto auto;
     padding: 8px 12px;
     border-radius: 999px;

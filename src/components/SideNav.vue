@@ -80,10 +80,14 @@ const navItems = computed<Array<{ id: ActiveTab; icon: NavIcon; label: string; c
 
 @media (max-width: 820px) {
   .side-nav {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    z-index: 21;
     flex-direction: row;
     justify-content: space-around;
     padding: 6px;
-    order: 2;
   }
   .nav-item {
     flex-direction: column;
