@@ -9,6 +9,8 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.DocumentsContract;
@@ -439,6 +441,58 @@ public class SugarNativeAudioPlugin extends Plugin {
         opts.inSampleSize = sampleSize;
         opts.inPreferredConfig = Bitmap.Config.RGB_565;
         return BitmapFactory.decodeByteArray(data, 0, data.length, opts);
+    }
+
+    @PluginMethod
+    public void getSystemInsets(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("top", MainActivity.getSafeTopDp());
+        ret.put("bottom", MainActivity.getSafeBottomDp());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void setSystemBarStyle(PluginCall call) {
+        boolean lightIcons = Boolean.TRUE.equals(call.getBoolean("lightIcons", false));
+        MainActivity.setSystemBarsLight(lightIcons);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void probeAudioTrackSpecs(PluginCall call) {
+        final String uriStr = call.getString("uri", "");
+        if (uriStr == null || uriStr.isEmpty()) {
+            call.resolve(new JSObject());
+            return;
+        }
+        ioExecutor.execute(() -> {
+            MediaExtractor extractor = new MediaExtractor();
+            JSObject ret = new JSObject();
+            try {
+                extractor.setDataSource(getContext(), Uri.parse(uriStr), null);
+                int count = extractor.getTrackCount();
+                for (int i = 0; i < count; i++) {
+                    MediaFormat fmt = extractor.getTrackFormat(i);
+                    String mime = fmt.getString(MediaFormat.KEY_MIME);
+                    if (mime != null && mime.startsWith("audio/")) {
+                        if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            ret.put("sampleRate", fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE));
+                        }
+                        if (fmt.containsKey(MediaFormat.KEY_BIT_RATE)) {
+                            int br = fmt.getInteger(MediaFormat.KEY_BIT_RATE);
+                            if (br > 0) ret.put("bitrate", Math.round(br / 1000f));
+                        }
+                        break;
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                try {
+                    extractor.release();
+                } catch (Throwable ignored) {}
+            }
+            call.resolve(ret);
+        });
     }
 
     @PluginMethod

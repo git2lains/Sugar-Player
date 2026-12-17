@@ -134,7 +134,7 @@ function toggleDesktopLyrics() {
   position: absolute;
   left: 14px;
   right: 14px;
-  bottom: max(14px, env(safe-area-inset-bottom));
+  bottom: calc(var(--safe-bottom) + 12px);
   z-index: 20;
   display: grid;
   grid-template-columns: 1fr 1.6fr 1fr;
@@ -301,7 +301,7 @@ function toggleDesktopLyrics() {
   .player-bar {
     left: 10px;
     right: 10px;
-    bottom: calc(64px + max(8px, env(safe-area-inset-bottom)));
+    bottom: calc(var(--safe-bottom) + 68px);
     grid-template-columns: 1fr auto auto;
     padding: 8px 12px;
     border-radius: 999px;

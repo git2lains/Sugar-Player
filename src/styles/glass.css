@@ -340,8 +340,8 @@ body,
   height: 100%;
   padding: 14px;
   gap: 12px;
-  padding-top: max(14px, env(safe-area-inset-top));
-  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  padding-top: calc(var(--safe-top) + 10px);
+  padding-bottom: calc(var(--safe-bottom) + 10px);
 }
 
 .app-body {
@@ -361,6 +361,8 @@ body,
 @media (max-width: 820px) {
   .app-shell {
     padding: 8px;
+    padding-top: calc(var(--safe-top) + 8px);
+    padding-bottom: calc(var(--safe-bottom) + 8px);
     gap: 8px;
   }
   .app-body {
@@ -368,6 +370,6 @@ body,
     grid-template-rows: 1fr;
   }
   .main-content {
-    padding: 12px 12px 152px;
+    padding: 12px 12px calc(var(--safe-bottom) + 148px);
   }
 }

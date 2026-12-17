@@ -17,16 +17,22 @@ describe('Back navigation & scan folder management', () => {
     expect(player.showNowPlaying).toBe(true);
     expect(player.nowPlayingPage).toBe(1);
 
-    // Swipe to lyrics page (2), open queue drawer
+    // Swipe to lyrics page (2), open asset sheet & queue drawer
     player.nowPlayingPage = 2;
+    player.showAssetSheet = true;
     player.showQueueDrawer = true;
 
     // 1st Back: closes PlayQueueDrawer
     expect(player.handleBackNavigation()).toBe(true);
     expect(player.showQueueDrawer).toBe(false);
+    expect(player.showAssetSheet).toBe(true);
+
+    // 2nd Back: closes NowPlaying asset sheet menu
+    expect(player.handleBackNavigation()).toBe(true);
+    expect(player.showAssetSheet).toBe(false);
     expect(player.showNowPlaying).toBe(true);
 
-    // 2nd Back: exits NowPlaying (even from Lyrics page 2) directly back to music list ('library')
+    // 3rd Back: exits NowPlaying (even from Lyrics page 2) directly back to music list ('library')
     expect(player.handleBackNavigation()).toBe(true);
     expect(player.showNowPlaying).toBe(false);
     expect(player.nowPlayingPage).toBe(1);

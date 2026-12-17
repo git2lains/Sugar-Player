@@ -66,7 +66,7 @@ const player = usePlayerStore();
   background: rgba(2, 6, 23, 0.35);
   display: flex;
   justify-content: flex-end;
-  padding: 14px;
+  padding: calc(var(--safe-top) + 12px) 14px calc(var(--safe-bottom) + 12px);
 }
 
 .queue-drawer {

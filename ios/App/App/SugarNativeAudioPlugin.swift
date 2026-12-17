@@ -13,6 +13,9 @@ public class SugarNativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "checkOverlayPermission", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestOverlayPermission", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "minimizeApp", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getSystemInsets", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setSystemBarStyle", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "probeAudioTrackSpecs", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pickScanFolder", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readTrackHeaderBytes", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scanDeviceAudio", returnType: CAPPluginReturnPromise),
@@ -172,5 +175,17 @@ public class SugarNativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
             }
         }
         call.resolve()
+    }
+
+    @objc func getSystemInsets(_ call: CAPPluginCall) {
+        call.resolve(["top": 0, "bottom": 0])
+    }
+
+    @objc func setSystemBarStyle(_ call: CAPPluginCall) {
+        call.resolve()
+    }
+
+    @objc func probeAudioTrackSpecs(_ call: CAPPluginCall) {
+        call.resolve([:])
     }
 }

@@ -7,6 +7,9 @@ export interface SugarNativeAudioPlugin {
   checkOverlayPermission(): Promise<{ granted: boolean }>;
   requestOverlayPermission(): Promise<{ granted: boolean }>;
   minimizeApp(): Promise<void>;
+  getSystemInsets(): Promise<{ top: number; bottom: number }>;
+  setSystemBarStyle(options: { lightIcons: boolean }): Promise<void>;
+  probeAudioTrackSpecs(options: { uri: string }): Promise<{ sampleRate?: number; bitrate?: number }>;
   pickScanFolder(): Promise<{ cancelled: boolean; uri?: string; path?: string; name?: string }>;
   readTrackHeaderBytes(options: { uri: string; maxBytes?: number }): Promise<{ base64: string }>;
   scanDeviceAudio(options?: { folders?: string[] }): Promise<{
@@ -71,6 +74,13 @@ const SugarNativeAudio = registerPlugin<SugarNativeAudioPlugin>('SugarNativeAudi
       return { granted: true };
     },
     async minimizeApp() {},
+    async getSystemInsets() {
+      return { top: 0, bottom: 0 };
+    },
+    async setSystemBarStyle() {},
+    async probeAudioTrackSpecs() {
+      return {};
+    },
     async pickScanFolder() {
       return { cancelled: true };
     },

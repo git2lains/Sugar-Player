@@ -103,11 +103,24 @@ let suppressHistoryPush = false;
 function isAtAppRoot(): boolean {
   return (
     !player.showQueueDrawer &&
+    !player.showAssetSheet &&
     !player.showNowPlaying &&
     !player.pendingOpusTrack &&
     player.activeTab === 'library'
   );
 }
+
+function syncSystemBarStyle() {
+  const lightIcons = settings.theme === 'light' && !player.showNowPlaying;
+  void SugarNativeAudio.setSystemBarStyle({ lightIcons });
+}
+
+watch(
+  () => [settings.theme, player.showNowPlaying],
+  () => {
+    syncSystemBarStyle();
+  }
+);
 
 function onPopState() {
   hasHistoryGuard = false;
@@ -123,7 +136,13 @@ function onPopState() {
 }
 
 watch(
-  () => [player.showQueueDrawer, player.showNowPlaying, Boolean(player.pendingOpusTrack), player.activeTab],
+  () => [
+    player.showQueueDrawer,
+    player.showAssetSheet,
+    player.showNowPlaying,
+    Boolean(player.pendingOpusTrack),
+    player.activeTab
+  ],
   () => {
     if (suppressHistoryPush || typeof window === 'undefined') return;
     if (!isAtAppRoot() && !hasHistoryGuard) {
@@ -137,6 +156,17 @@ onMounted(async () => {
   await settings.init();
   await eq.init();
   await player.init();
+
+  const insets = await SugarNativeAudio.getSystemInsets().catch(() => null);
+  if (insets && typeof document !== 'undefined') {
+    if (insets.top > 0) {
+      document.documentElement.style.setProperty('--safe-top', `${insets.top}px`);
+    }
+    if (insets.bottom > 0) {
+      document.documentElement.style.setProperty('--safe-bottom', `${insets.bottom}px`);
+    }
+  }
+  syncSystemBarStyle();
 
   backListener = await SugarNativeAudio.addListener('backPressed', () => {
     if (!player.handleBackNavigation()) {

@@ -14,7 +14,7 @@
       <div class="salt-np-container">
         <!-- Top Header: Left Collapse, Center 3-Page Tabs (Info | Song | Lyrics), Right Spacer -->
         <header class="salt-np-header">
-          <button class="salt-icon-btn" :title="t.common.close" @click="player.showNowPlaying = false">
+          <button class="salt-icon-btn" :title="t.common.close" @click="closeNowPlaying">
             <SugarIcon name="chevron-down" :size="20" />
           </button>
 
@@ -22,7 +22,7 @@
             <button
               class="salt-top-tab"
               :class="{ 'salt-top-tab--active': player.nowPlayingPage === 0 }"
-              @click="player.nowPlayingPage = 0"
+              @click="selectPage(0)"
             >
               {{ t.player.pageInfo }}
             </button>
@@ -30,7 +30,7 @@
             <button
               class="salt-top-tab"
               :class="{ 'salt-top-tab--active': player.nowPlayingPage === 1 }"
-              @click="player.nowPlayingPage = 1"
+              @click="selectPage(1)"
             >
               {{ t.player.pageSong }}
             </button>
@@ -38,7 +38,7 @@
             <button
               class="salt-top-tab"
               :class="{ 'salt-top-tab--active': player.nowPlayingPage === 2 }"
-              @click="player.nowPlayingPage = 2"
+              @click="selectPage(2)"
             >
               {{ t.player.pageLyrics }}
             </button>
@@ -108,7 +108,7 @@
               </div>
             </section>
 
-            <!-- PAGE 1: Cover Floated Up + Track Info & Lyrics Sunken Below -->
+            <!-- PAGE 1: Cover Floated Up + Track Info, Standalone Tech Tag & Rich Lyric Preview Sunken Below -->
             <section class="salt-pane salt-pane-cover">
               <div class="salt-cover-hero">
                 <div class="salt-artwork-wrap">
@@ -123,22 +123,29 @@
                   </div>
                 </div>
 
-                <!-- Sunken Song Info Block (Title, Artist + Format · kbps · kHz, Current Lyric) -->
+                <!-- Sunken Song Info Block -->
                 <div class="salt-sunken-info">
-                  <h2 class="salt-sunken-title">
-                    {{ player.currentTrack?.title || t.player.noTrack }}
-                  </h2>
-                  <p class="salt-sunken-meta">
-                    <span>{{ player.currentTrack?.artist || t.player.selectHint }}</span>
-                    <span v-if="techSpecLine" class="salt-sunken-spec"> · {{ techSpecLine }}</span>
-                  </p>
+                  <div class="salt-sunken-head">
+                    <h2 class="salt-sunken-title">
+                      {{ player.currentTrack?.title || t.player.noTrack }}
+                    </h2>
+                    <p class="salt-sunken-artist">
+                      {{ player.currentTrack?.artist || t.player.selectHint }}
+                    </p>
+                    <div v-if="techSpecLine" class="salt-tech-tag-row">
+                      <span class="salt-tech-pill">{{ techSpecLine }}</span>
+                    </div>
+                  </div>
 
-                  <div class="salt-mini-lyrics" @click="player.nowPlayingPage = 2">
+                  <div class="salt-mini-lyrics" @click="selectPage(2)">
                     <div class="salt-mini-line--active">
                       {{ player.activeLyricLine?.text || (player.currentLyrics.lines.length ? '...' : t.player.noLyrics) }}
                     </div>
-                    <div v-if="player.activeLyricLine?.translation || nextLyricText" class="salt-mini-line--sub">
-                      {{ player.activeLyricLine?.translation || nextLyricText }}
+                    <div v-if="player.activeLyricLine?.translation" class="salt-mini-line--trans">
+                      {{ player.activeLyricLine.translation }}
+                    </div>
+                    <div v-if="nextLyricText" class="salt-mini-line--sub">
+                      {{ nextLyricText }}
                     </div>
                   </div>
                 </div>
@@ -217,9 +224,9 @@
           <div class="salt-deck-top-row">
             <button
               class="salt-action-btn"
-              :class="{ 'salt-action-btn--on': showAssetSheet }"
+              :class="{ 'salt-action-btn--on': player.showAssetSheet }"
               :title="t.player.moreActions"
-              @click="showAssetSheet = !showAssetSheet"
+              @click="player.showAssetSheet = !player.showAssetSheet"
             >
               <SugarIcon name="more" :size="20" />
             </button>
@@ -277,9 +284,16 @@
             </button>
           </div>
 
+          <!-- Click-away backdrop for asset sheet -->
+          <div
+            v-if="player.showAssetSheet"
+            class="salt-sheet-backdrop"
+            @click="player.showAssetSheet = false"
+          ></div>
+
           <!-- Floating Asset/Translation Menu -->
           <transition name="sheet-pop">
-            <div v-if="showAssetSheet" class="salt-asset-sheet glass-panel-elevated">
+            <div v-if="player.showAssetSheet" class="salt-asset-sheet glass-panel-elevated">
               <div class="sheet-badges">
                 <span class="glass-badge">{{ t.player.sources[player.currentCover.source] }}</span>
                 <span class="glass-badge">{{ t.player.sources[player.currentLyrics.source] }}</span>
@@ -330,10 +344,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from '@/i18n';
 import { usePlayerStore } from '@/stores/playerStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import SugarNativeAudio from '@/native/sugarNativeAudio';
 import { extractCoverPalette, type ExtractedPalette } from '@/utils/colorExtractor';
 import SugarIcon from '@/components/SugarIcon.vue';
 
@@ -343,7 +358,6 @@ const settings = useSettingsStore();
 
 const pagerRef = ref<HTMLElement | null>(null);
 const lyricsScrollRef = ref<HTMLElement | null>(null);
-const showAssetSheet = ref(false);
 
 const isDragging = ref(false);
 const dragOffsetPx = ref(0);
@@ -351,15 +365,36 @@ let startX = 0;
 let startY = 0;
 let gestureAxis: 'none' | 'x' | 'y' = 'none';
 
+const liveSampleRate = ref<number>(0);
+const liveBitrate = ref<number>(0);
+let audioRefreshTimer: ReturnType<typeof setInterval> | null = null;
+
+function ensurePagerZeroScroll() {
+  if (pagerRef.value && pagerRef.value.scrollLeft !== 0) {
+    pagerRef.value.scrollLeft = 0;
+  }
+}
+
+function selectPage(page: 0 | 1 | 2) {
+  ensurePagerZeroScroll();
+  player.nowPlayingPage = page;
+}
+
+function closeNowPlaying() {
+  player.showAssetSheet = false;
+  player.showNowPlaying = false;
+}
+
 const pagerTrackStyle = computed(() => {
   const basePercent = -(player.nowPlayingPage * (100 / 3));
   return {
     transform: `translate3d(calc(${basePercent}% + ${dragOffsetPx.value}px), 0, 0)`,
-    transition: isDragging.value ? 'none' : 'transform 0.4s cubic-bezier(0.22, 1, 0.36, 1)'
+    transition: isDragging.value ? 'none' : 'transform 0.38s cubic-bezier(0.22, 1, 0.36, 1)'
   };
 });
 
 function beginDrag(x: number, y: number) {
+  ensurePagerZeroScroll();
   startX = x;
   startY = y;
   gestureAxis = 'none';
@@ -377,7 +412,6 @@ function moveDrag(x: number, y: number) {
   if (gestureAxis !== 'x') return;
 
   isDragging.value = true;
-  // Soft resistance at outer edges (page 0 pulling right, page 2 pulling left)
   if ((player.nowPlayingPage === 0 && dx > 0) || (player.nowPlayingPage === 2 && dx < 0)) {
     dragOffsetPx.value = dx * 0.28;
   } else {
@@ -399,6 +433,7 @@ function endDrag(x: number) {
 }
 
 function resetDrag() {
+  ensurePagerZeroScroll();
   isDragging.value = false;
   gestureAxis = 'none';
   dragOffsetPx.value = 0;
@@ -435,6 +470,67 @@ function onPointerUp(e: PointerEvent) {
   endDrag(e.clientX);
 }
 
+async function refreshLiveAudioSpecs() {
+  const tr = player.currentTrack;
+  if (!tr) {
+    liveSampleRate.value = 0;
+    liveBitrate.value = 0;
+    return;
+  }
+
+  let sr = tr.sampleRate || 0;
+  let br = tr.bitrate || 0;
+
+  if (tr.nativeUri) {
+    const probed = await SugarNativeAudio.probeAudioTrackSpecs({ uri: tr.nativeUri }).catch(
+      () => ({} as { sampleRate?: number; bitrate?: number })
+    );
+    if (probed.sampleRate && probed.sampleRate > 0) sr = probed.sampleRate;
+    if (probed.bitrate && probed.bitrate > 0) br = probed.bitrate;
+  }
+
+  const dur = player.duration || tr.duration;
+  if ((!br || br <= 0) && dur > 0 && tr.size > 0) {
+    br = Math.round((tr.size * 8) / (dur * 1000));
+  }
+
+  liveSampleRate.value = sr;
+  liveBitrate.value = br;
+}
+
+function startAudioSpecRefreshLoop() {
+  stopAudioSpecRefreshLoop();
+  void refreshLiveAudioSpecs();
+  audioRefreshTimer = setInterval(() => {
+    void refreshLiveAudioSpecs();
+  }, 5000);
+}
+
+function stopAudioSpecRefreshLoop() {
+  if (audioRefreshTimer) {
+    clearInterval(audioRefreshTimer);
+    audioRefreshTimer = null;
+  }
+}
+
+watch(
+  () => [player.showNowPlaying, player.currentTrackId],
+  ([open]) => {
+    if (open) {
+      ensurePagerZeroScroll();
+      startAudioSpecRefreshLoop();
+    } else {
+      player.showAssetSheet = false;
+      stopAudioSpecRefreshLoop();
+    }
+  },
+  { immediate: true }
+);
+
+onUnmounted(() => {
+  stopAudioSpecRefreshLoop();
+});
+
 const palette = ref<ExtractedPalette>({
   primary: 'rgb(20, 35, 62)',
   secondary: 'rgb(16, 26, 48)',
@@ -454,6 +550,7 @@ const backdropGradientStyle = computed(() => ({
 }));
 
 const effectiveBitrate = computed(() => {
+  if (liveBitrate.value > 0) return liveBitrate.value;
   const tr = player.currentTrack;
   if (!tr) return 0;
   if (tr.bitrate && tr.bitrate > 0) return tr.bitrate;
@@ -465,7 +562,7 @@ const effectiveBitrate = computed(() => {
 });
 
 const formattedSampleRate = computed(() => {
-  const sr = player.currentTrack?.sampleRate;
+  const sr = liveSampleRate.value || player.currentTrack?.sampleRate || 0;
   if (!sr || sr <= 0) return '';
   const khz = sr / 1000;
   return Number.isInteger(khz) ? `${khz} kHz` : `${khz.toFixed(1)} kHz`;
@@ -513,7 +610,9 @@ watch(
     const container = lyricsScrollRef.value;
     const activeEl = container.children[idx] as HTMLElement | undefined;
     if (activeEl) {
-      activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      // Scroll ONLY the vertical lyrics list so .salt-pager never scrolls horizontally
+      const targetTop = Math.max(0, activeEl.offsetTop - container.clientHeight / 2 + activeEl.clientHeight / 2);
+      container.scrollTo({ top: targetTop, behavior: 'smooth' });
     }
   }
 );
@@ -530,6 +629,7 @@ function onSeek(e: Event) {
 }
 
 function openEqualizer() {
+  player.showAssetSheet = false;
   player.showNowPlaying = false;
   player.activeTab = 'equalizer';
 }
@@ -591,11 +691,11 @@ async function onUploadLrc(e: Event) {
   height: 100%;
   max-width: 980px;
   margin: 0 auto;
-  padding: max(18px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+  padding: calc(var(--safe-top) + 12px) 20px calc(var(--safe-bottom) + 16px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
 .salt-np-header {
@@ -603,6 +703,7 @@ async function onUploadLrc(e: Event) {
   grid-template-columns: 40px 1fr 40px;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .salt-header-spacer {
@@ -660,8 +761,11 @@ async function onUploadLrc(e: Event) {
 
 .salt-pager {
   flex: 1;
+  width: 100%;
   min-height: 0;
   overflow: hidden;
+  overflow-x: clip;
+  position: relative;
   touch-action: pan-y;
 }
 
@@ -673,7 +777,10 @@ async function onUploadLrc(e: Event) {
 }
 
 .salt-pane {
-  width: calc(100% / 3);
+  flex: 0 0 33.333333%;
+  width: 33.333333%;
+  max-width: 33.333333%;
+  min-width: 0;
   height: 100%;
   min-height: 0;
   display: flex;
@@ -752,7 +859,7 @@ async function onUploadLrc(e: Event) {
   font-size: 13px;
 }
 
-/* PAGE 1: Floated Cover + Sunken Info */
+/* PAGE 1: Floated Cover + Sunken Info + Space-Optimized Lyric Preview */
 .salt-pane-cover {
   justify-content: flex-start;
   align-items: center;
@@ -763,17 +870,20 @@ async function onUploadLrc(e: Event) {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: space-between;
   width: 100%;
-  max-width: min(350px, 84vw);
-  margin-top: 4px;
-  gap: 18px;
+  height: 100%;
+  max-width: min(360px, 86vw);
+  padding: 4px 0 2px;
+  gap: 14px;
 }
 
 .salt-artwork-wrap {
-  width: min(330px, 80vw, 40vh);
-  height: min(330px, 80vw, 40vh);
+  width: min(344px, 84vw, 43vh);
+  height: min(344px, 84vw, 43vh);
   border-radius: 18px;
   overflow: hidden;
+  flex-shrink: 0;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.44);
   transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -794,8 +904,17 @@ async function onUploadLrc(e: Event) {
 }
 
 .salt-sunken-info {
+  flex: 1;
+  min-height: 0;
   width: 100%;
   text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 10px;
+}
+
+.salt-sunken-head {
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -803,7 +922,7 @@ async function onUploadLrc(e: Event) {
 
 .salt-sunken-title {
   margin: 0;
-  font-size: 21px;
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.01em;
   color: #ffffff;
@@ -812,31 +931,62 @@ async function onUploadLrc(e: Event) {
   text-overflow: ellipsis;
 }
 
-.salt-sunken-meta {
+.salt-sunken-artist {
   margin: 0;
-  font-size: 13px;
-  color: rgba(241, 245, 249, 0.7);
+  font-size: 13.5px;
+  color: rgba(241, 245, 249, 0.72);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.salt-sunken-spec {
-  color: rgba(241, 245, 249, 0.58);
+.salt-tech-tag-row {
+  display: flex;
+  align-items: center;
+  margin-top: 2px;
+}
+
+.salt-tech-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: rgba(255, 255, 255, 0.84);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(12px);
 }
 
 .salt-mini-lyrics {
   width: 100%;
   text-align: left;
   cursor: pointer;
-  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .salt-mini-line--active {
-  font-size: 14px;
-  font-weight: 500;
-  color: rgba(255, 255, 255, 0.88);
+  font-size: 15px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.94);
   line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.salt-mini-line--trans {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.72);
+  line-height: 1.35;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -844,8 +994,7 @@ async function onUploadLrc(e: Event) {
 
 .salt-mini-line--sub {
   font-size: 12.5px;
-  color: rgba(255, 255, 255, 0.5);
-  margin-top: 2px;
+  color: rgba(255, 255, 255, 0.48);
   line-height: 1.35;
   white-space: nowrap;
   overflow: hidden;
@@ -858,6 +1007,7 @@ async function onUploadLrc(e: Event) {
 }
 
 .salt-lyrics-scroll {
+  position: relative;
   width: 100%;
   max-width: 680px;
   height: 100%;
@@ -953,16 +1103,17 @@ async function onUploadLrc(e: Event) {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   max-width: 560px;
   width: 100%;
   margin: 0 auto;
+  flex-shrink: 0;
 }
 
 .salt-deck-top-row {
   display: flex;
   justify-content: flex-end;
-  margin-bottom: -6px;
+  margin-bottom: -4px;
 }
 
 .salt-progress-wrap {
@@ -1013,8 +1164,8 @@ async function onUploadLrc(e: Event) {
 }
 
 .salt-play-btn {
-  width: 60px;
-  height: 60px;
+  width: 58px;
+  height: 58px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(255, 255, 255, 0.16);
@@ -1041,6 +1192,7 @@ async function onUploadLrc(e: Event) {
   display: flex;
   align-items: center;
   justify-content: space-around;
+  padding-bottom: 2px;
 }
 
 .salt-action-btn {
@@ -1063,6 +1215,12 @@ async function onUploadLrc(e: Event) {
 .salt-action-btn--on {
   color: #ffffff;
   background: rgba(255, 255, 255, 0.14);
+}
+
+.salt-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
 }
 
 .salt-asset-sheet {

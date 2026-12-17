@@ -54,6 +54,7 @@ export const usePlayerStore = defineStore('player', {
     selectedPlaylistId: null as string | null,
     showNowPlaying: false,
     nowPlayingPage: 1 as 0 | 1 | 2,
+    showAssetSheet: false,
     showQueueDrawer: false,
     pendingOpusTrack: null as Track | null,
     currentLyrics: {
@@ -192,6 +193,7 @@ export const usePlayerStore = defineStore('player', {
 
     openNowPlaying(): void {
       this.nowPlayingPage = 1;
+      this.showAssetSheet = false;
       this.showNowPlaying = true;
     },
 
@@ -204,9 +206,14 @@ export const usePlayerStore = defineStore('player', {
         this.showQueueDrawer = false;
         return true;
       }
+      if (this.showAssetSheet) {
+        this.showAssetSheet = false;
+        return true;
+      }
       if (this.showNowPlaying) {
         // Triggering Android Back from Info, Cover, or Lyrics returns to Music List
         this.showNowPlaying = false;
+        this.showAssetSheet = false;
         this.nowPlayingPage = 1;
         this.activeTab = 'library';
         return true;

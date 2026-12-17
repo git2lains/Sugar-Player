@@ -83,7 +83,7 @@ const navItems = computed<Array<{ id: ActiveTab; icon: NavIcon; label: string; c
     position: absolute;
     left: 8px;
     right: 8px;
-    bottom: max(8px, env(safe-area-inset-bottom));
+    bottom: calc(var(--safe-bottom) + 8px);
     z-index: 21;
     flex-direction: row;
     justify-content: space-around;

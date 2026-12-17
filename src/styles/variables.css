@@ -1,5 +1,7 @@
 :root,
 [data-theme='dark'] {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
   --user-bg-base: #0d1522;
   --glass-opacity: 0.34;
   --glass-elevated-opacity: 0.56;
