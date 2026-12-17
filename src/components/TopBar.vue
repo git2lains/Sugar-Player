@@ -81,8 +81,17 @@ const settings = useSettingsStore();
 const folderInputRef = ref<HTMLInputElement | null>(null);
 const filesInputRef = ref<HTMLInputElement | null>(null);
 
-async function handleScanResult(result: { tracks: typeof player.tracks; hasOpus: boolean } | null) {
-  if (!result || result.tracks.length === 0) return;
+async function handleScanResult(
+  result: { tracks: typeof player.tracks; hasOpus: boolean; folderName?: string } | null
+) {
+  if (!result) return;
+  if (result.folderName) {
+    await settings.addScanFolder({
+      name: result.folderName,
+      path: result.folderName
+    });
+  }
+  if (result.tracks.length === 0) return;
   await player.mergeImportedTracks(result.tracks);
   player.activeTab = 'library';
 
@@ -100,7 +109,8 @@ async function triggerFolderPick() {
   if (platform === 'android' || platform === 'ios') {
     const ok = await requestPlatformPermissions();
     if (ok && platform === 'android') {
-      const nativeRes = await scanNativeMobileLibrary();
+      const enabledFolders = settings.scanFolders.filter((f) => f.enabled).map((f) => f.path);
+      const nativeRes = await scanNativeMobileLibrary(enabledFolders);
       if (nativeRes.tracks.length > 0) {
         await handleScanResult(nativeRes);
         return;

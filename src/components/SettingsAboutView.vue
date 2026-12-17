@@ -61,31 +61,35 @@
       </div>
 
       <div class="setting-row">
-        <span>
-          {{ t.settings.uiGlassOpacityLabel }} ({{ Math.round(settings.uiAppearance.glassOpacity * 100) }}%)
-        </span>
-        <input
-          type="range"
-          min="0.12"
-          max="0.92"
-          step="0.02"
-          :value="settings.uiAppearance.glassOpacity"
-          @input="onUiOpacity($event)"
-          @change="onUiOpacity($event)"
-        />
+        <span>{{ t.settings.uiGlassOpacityLabel }}</span>
+        <div class="range-wrap">
+          <span class="color-hex">{{ Math.round(settings.uiAppearance.glassOpacity * 100) }}%</span>
+          <input
+            type="range"
+            min="0.12"
+            max="0.92"
+            step="0.02"
+            :value="settings.uiAppearance.glassOpacity"
+            @input="onUiOpacity($event)"
+            @change="onUiOpacity($event)"
+          />
+        </div>
       </div>
 
       <div class="setting-row">
-        <span>{{ t.settings.uiGlassBlurLabel }} ({{ settings.uiAppearance.glassBlur }}px)</span>
-        <input
-          type="range"
-          min="4"
-          max="42"
-          step="1"
-          :value="settings.uiAppearance.glassBlur"
-          @input="onUiBlur($event)"
-          @change="onUiBlur($event)"
-        />
+        <span>{{ t.settings.uiGlassBlurLabel }}</span>
+        <div class="range-wrap">
+          <span class="color-hex">{{ settings.uiAppearance.glassBlur }}px</span>
+          <input
+            type="range"
+            min="4"
+            max="42"
+            step="1"
+            :value="settings.uiAppearance.glassBlur"
+            @input="onUiBlur($event)"
+            @change="onUiBlur($event)"
+          />
+        </div>
       </div>
 
       <div class="setting-row">
@@ -103,6 +107,68 @@
           {{ t.settings.resetAppearanceBtn }}
         </button>
       </div>
+    </div>
+
+    <!-- Scan Folders & Storage Permission -->
+    <div class="glass-panel section-card">
+      <h3>{{ t.settings.scanFoldersTitle }}</h3>
+      <div class="setting-row">
+        <span>{{ t.settings.storagePermLabel }}</span>
+        <div class="btn-group">
+          <span class="glass-badge">
+            {{ storageGranted ? t.desktopLyric.overlayPermGranted : t.desktopLyric.overlayPermMissing }}
+          </span>
+          <button v-if="!storageGranted" class="glass-btn glass-btn--primary" @click="authorizeStorage">
+            {{ t.desktopLyric.overlayPermBtn }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="settings.scanFolders.length === 0" class="muted-desc">
+        {{ t.settings.scanAllFallback }}
+      </div>
+      <div v-else class="scan-folder-list">
+        <div v-for="folder in settings.scanFolders" :key="folder.id" class="scan-folder-item">
+          <label class="folder-toggle">
+            <input
+              type="checkbox"
+              :checked="folder.enabled"
+              @change="settings.toggleScanFolder(folder.id)"
+            />
+            <span class="folder-meta">
+              <strong class="folder-name">{{ folder.name }}</strong>
+              <span v-if="folder.path && folder.path !== folder.name" class="folder-path">{{ folder.path }}</span>
+            </span>
+          </label>
+          <button
+            class="folder-del-btn"
+            :title="t.playlists.deletePlaylist"
+            @click="settings.removeScanFolder(folder.id)"
+          >
+            <SugarIcon name="close" :size="14" />
+          </button>
+        </div>
+      </div>
+
+      <div class="btn-group">
+        <button class="glass-btn" @click="addConfiguredFolder">
+          <SugarIcon name="folder" :size="14" />
+          <span>{{ t.settings.addFolderBtn }}</span>
+        </button>
+        <button class="glass-btn glass-btn--primary" :disabled="scanningFolders" @click="scanConfiguredFolders">
+          <SugarIcon name="search" :size="14" />
+          <span>{{ t.settings.scanNowBtn }}</span>
+        </button>
+      </div>
+      <input
+        ref="settingsFolderInputRef"
+        type="file"
+        webkitdirectory
+        multiple
+        accept=".flac,.wav,.m4a,.mp3,.opus,.ogg,.lrc,.jpg,.jpeg,.png,.webp"
+        hidden
+        @change="onSettingsWebFolderPicked"
+      />
     </div>
 
     <!-- Desktop / Notification Bar Lyrics Settings -->
@@ -157,16 +223,19 @@
         </div>
       </div>
       <div class="setting-row">
-        <span>{{ t.desktopLyric.opacity }} ({{ Math.round(settings.desktopLyric.backgroundOpacity * 100) }}%)</span>
-        <input
-          type="range"
-          min="0"
-          max="1"
-          step="0.05"
-          :value="settings.desktopLyric.backgroundOpacity"
-          @input="onLyricPatch('backgroundOpacity', Number(($event.target as HTMLInputElement).value))"
-          @change="onLyricPatch('backgroundOpacity', Number(($event.target as HTMLInputElement).value))"
-        />
+        <span>{{ t.desktopLyric.opacity }}</span>
+        <div class="range-wrap">
+          <span class="color-hex">{{ Math.round(settings.desktopLyric.backgroundOpacity * 100) }}%</span>
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            :value="settings.desktopLyric.backgroundOpacity"
+            @input="onLyricPatch('backgroundOpacity', Number(($event.target as HTMLInputElement).value))"
+            @change="onLyricPatch('backgroundOpacity', Number(($event.target as HTMLInputElement).value))"
+          />
+        </div>
       </div>
       <div class="setting-row">
         <span>{{ t.desktopLyric.textColor }}</span>
@@ -187,16 +256,19 @@
         />
       </div>
       <div class="setting-row">
-        <span>{{ t.desktopLyric.fontSize }} ({{ settings.desktopLyric.fontSize }}px)</span>
-        <input
-          type="range"
-          min="14"
-          max="36"
-          step="1"
-          :value="settings.desktopLyric.fontSize"
-          @input="onLyricPatch('fontSize', Number(($event.target as HTMLInputElement).value))"
-          @change="onLyricPatch('fontSize', Number(($event.target as HTMLInputElement).value))"
-        />
+        <span>{{ t.desktopLyric.fontSize }}</span>
+        <div class="range-wrap">
+          <span class="color-hex">{{ settings.desktopLyric.fontSize }}px</span>
+          <input
+            type="range"
+            min="14"
+            max="36"
+            step="1"
+            :value="settings.desktopLyric.fontSize"
+            @input="onLyricPatch('fontSize', Number(($event.target as HTMLInputElement).value))"
+            @change="onLyricPatch('fontSize', Number(($event.target as HTMLInputElement).value))"
+          />
+        </div>
       </div>
 
       <!-- Inline Live Preview for Desktop/Floating Lyrics -->
@@ -298,6 +370,18 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { clearOnlineCaches } from '@/services/storage';
 import { downloadAndCacheFfmpeg } from '@/services/ffmpegOpusService';
+import {
+  checkPlatformPermissions,
+  getLastDirectoryHandle,
+  requestPlatformPermissions
+} from '@/services/permissions';
+import {
+  scanFromFileList,
+  scanFromSavedDirectoryHandle,
+  scanNativeMobileLibrary,
+  scanWithDirectoryPicker,
+  supportsDirectoryPicker
+} from '@/services/folderScanner';
 import SugarNativeAudio from '@/native/sugarNativeAudio';
 import SugarIcon from '@/components/SugarIcon.vue';
 import type { DesktopLyricConfig } from '@/types/music';
@@ -310,11 +394,119 @@ const downloadingFfmpeg = ref(false);
 const progress = ref(0);
 const isAndroidPlatform = computed(() => Capacitor.getPlatform() === 'android');
 const overlayGranted = ref(true);
+const storageGranted = ref(true);
+const scanningFolders = ref(false);
+const settingsFolderInputRef = ref<HTMLInputElement | null>(null);
 
 async function refreshOverlayStatus() {
   if (!isAndroidPlatform.value) return;
   const res = await SugarNativeAudio.checkOverlayPermission().catch(() => ({ granted: false }));
   overlayGranted.value = res.granted;
+}
+
+async function refreshStorageStatus() {
+  const perm = await checkPlatformPermissions().catch(() => null);
+  storageGranted.value = perm ? perm.granted : true;
+}
+
+async function authorizeStorage() {
+  const ok = await requestPlatformPermissions();
+  await refreshStorageStatus();
+  if (ok) {
+    player.showToast(t.value.permissions.granted);
+  }
+}
+
+async function addConfiguredFolder() {
+  if (isAndroidPlatform.value) {
+    if (!storageGranted.value) {
+      await authorizeStorage();
+    }
+    try {
+      const picked = await SugarNativeAudio.pickScanFolder();
+      if (picked && picked.path) {
+        await settings.addScanFolder({
+          name: picked.name || picked.path,
+          path: picked.path,
+          uri: picked.uri
+        });
+      }
+    } catch {
+      // User cancelled picker
+    }
+    return;
+  }
+
+  if (supportsDirectoryPicker()) {
+    try {
+      const res = await scanWithDirectoryPicker();
+      if (!res) return;
+      if (res.folderName) {
+        settings.addScanFolder({ name: res.folderName, path: res.folderName });
+      }
+      if (res.tracks.length > 0) {
+        await player.mergeImportedTracks(res.tracks);
+      }
+      player.showToast(`${t.value.settings.scanDoneToast} (${res.tracks.length})`);
+      return;
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return;
+    }
+  }
+  settingsFolderInputRef.value?.click();
+}
+
+async function onSettingsWebFolderPicked(e: Event) {
+  const input = e.target as HTMLInputElement;
+  if (!input.files || input.files.length === 0) return;
+  const res = await scanFromFileList(input.files);
+  if (res.folderName) {
+    await settings.addScanFolder({ name: res.folderName, path: res.folderName });
+  }
+  if (res.tracks.length > 0) {
+    await player.mergeImportedTracks(res.tracks);
+  }
+  player.showToast(`${t.value.settings.scanDoneToast} (${res.tracks.length})`);
+  input.value = '';
+}
+
+async function scanConfiguredFolders() {
+  scanningFolders.value = true;
+  try {
+    const enabledPaths = settings.scanFolders.filter((f) => f.enabled).map((f) => f.path);
+    if (isAndroidPlatform.value) {
+      const ok = storageGranted.value || (await requestPlatformPermissions());
+      await refreshStorageStatus();
+      if (!ok) return;
+      const res = await scanNativeMobileLibrary(enabledPaths);
+      await player.replaceLibraryTracks(res.tracks);
+      player.showToast(`${t.value.settings.scanDoneToast} (${res.tracks.length})`);
+      return;
+    }
+
+    const handle = await getLastDirectoryHandle();
+    if (handle) {
+      const res = await scanFromSavedDirectoryHandle(handle);
+      await player.replaceLibraryTracks(res.tracks);
+      player.showToast(`${t.value.settings.scanDoneToast} (${res.tracks.length})`);
+      return;
+    }
+
+    if (supportsDirectoryPicker()) {
+      const res = await scanWithDirectoryPicker();
+      if (!res) return;
+      if (res.folderName) {
+        settings.addScanFolder({ name: res.folderName, path: res.folderName });
+      }
+      await player.replaceLibraryTracks(res.tracks);
+      player.showToast(`${t.value.settings.scanDoneToast} (${res.tracks.length})`);
+      return;
+    }
+
+    settingsFolderInputRef.value?.click();
+  } finally {
+    scanningFolders.value = false;
+  }
 }
 
 async function requestAndroidOverlay() {
@@ -326,6 +518,7 @@ async function requestAndroidOverlay() {
 
 onMounted(() => {
   void refreshOverlayStatus();
+  void refreshStorageStatus();
 });
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -421,8 +614,79 @@ async function handleClearCache() {
 }
 
 .setting-row input[type='range'] {
-  width: 170px;
+  width: 150px;
   accent-color: var(--accent);
+}
+
+.range-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scan-folder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scan-folder-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+}
+
+.folder-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+
+.folder-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.folder-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-path {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-del-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 5px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.folder-del-btn:hover {
+  color: var(--danger);
+  background: var(--glass-bg-hover);
 }
 
 .color-picker-wrap {

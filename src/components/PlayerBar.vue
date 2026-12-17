@@ -1,6 +1,6 @@
 <template>
   <footer class="player-bar glass-panel-elevated">
-    <div class="pb-left" @click="player.showNowPlaying = true">
+    <div class="pb-left" @click="player.openNowPlaying()">
       <div class="cover-thumb">
         <img v-if="player.currentCover.url" :src="player.currentCover.url" alt="Cover" />
         <SugarIcon v-else name="music" :size="20" class="cover-fallback-icon" />

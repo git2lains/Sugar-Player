@@ -3,6 +3,7 @@ import type {
   AppSettings,
   DesktopLyricConfig,
   LanguageCode,
+  ScanFolderItem,
   ThemeMode,
   UiAppearanceConfig
 } from '@/types/music';
@@ -39,6 +40,7 @@ export const useSettingsStore = defineStore('settings', {
     language: 'zh-CN',
     uiAppearance: defaultUiAppearance('dark'),
     desktopLyric: { ...DEFAULT_DESKTOP_LYRIC },
+    scanFolders: [],
     neteaseApiBase: '/api/netease',
     simulateIosOpusCheck: false,
     ffmpegCached: false
@@ -54,6 +56,7 @@ export const useSettingsStore = defineStore('settings', {
           ...(saved.uiAppearance ?? {})
         };
         this.desktopLyric = { ...DEFAULT_DESKTOP_LYRIC, ...(saved.desktopLyric ?? {}) };
+        this.scanFolders = Array.isArray(saved.scanFolders) ? saved.scanFolders : [];
         this.neteaseApiBase = saved.neteaseApiBase || '/api/netease';
         this.simulateIosOpusCheck = Boolean(saved.simulateIosOpusCheck);
       }
@@ -139,6 +142,26 @@ export const useSettingsStore = defineStore('settings', {
       };
       void this.persist();
     },
+    addScanFolder(folder: Omit<ScanFolderItem, 'id' | 'enabled'>): void {
+      const exists = this.scanFolders.some((f) => f.path === folder.path);
+      if (exists) return;
+      this.scanFolders.push({
+        id: `fld_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        enabled: true,
+        ...folder
+      });
+      void this.persist();
+    },
+    toggleScanFolder(id: string): void {
+      const item = this.scanFolders.find((f) => f.id === id);
+      if (!item) return;
+      item.enabled = !item.enabled;
+      void this.persist();
+    },
+    removeScanFolder(id: string): void {
+      this.scanFolders = this.scanFolders.filter((f) => f.id !== id);
+      void this.persist();
+    },
     setNeteaseApiBase(url: string): void {
       this.neteaseApiBase = url.trim() || '/api/netease';
       void this.persist();
@@ -157,6 +180,7 @@ export const useSettingsStore = defineStore('settings', {
         language: this.language,
         uiAppearance: { ...this.uiAppearance },
         desktopLyric: { ...this.desktopLyric },
+        scanFolders: this.scanFolders.map((f) => ({ ...f })),
         neteaseApiBase: this.neteaseApiBase,
         simulateIosOpusCheck: this.simulateIosOpusCheck,
         ffmpegCached: this.ffmpegCached

@@ -12,6 +12,8 @@ public class SugarNativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "checkAudioPermissions", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "checkOverlayPermission", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestOverlayPermission", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "minimizeApp", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pickScanFolder", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readTrackHeaderBytes", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scanDeviceAudio", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updatePlaybackState", returnType: CAPPluginReturnPromise),
@@ -109,6 +111,14 @@ public class SugarNativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func requestOverlayPermission(_ call: CAPPluginCall) {
         call.resolve(["granted": true])
+    }
+
+    @objc func minimizeApp(_ call: CAPPluginCall) {
+        call.resolve()
+    }
+
+    @objc func pickScanFolder(_ call: CAPPluginCall) {
+        call.resolve(["cancelled": true])
     }
 
     @objc func readTrackHeaderBytes(_ call: CAPPluginCall) {

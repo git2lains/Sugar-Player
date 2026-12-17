@@ -22,23 +22,22 @@
             <span v-if="player.currentTrack" class="salt-format-pill">
               {{ player.currentTrack.format.toUpperCase() }}
             </span>
-            <button
-              class="salt-icon-btn"
-              :title="showFullLyrics ? t.player.collapseLyrics : t.player.expandLyrics"
-              @click="showFullLyrics = !showFullLyrics"
-            >
-              <SugarIcon :name="showFullLyrics ? 'image' : 'lyrics'" :size="17" />
-            </button>
             <button class="salt-icon-btn" :title="t.common.close" @click="player.showNowPlaying = false">
               <SugarIcon name="chevron-down" :size="19" />
             </button>
           </div>
         </header>
 
-        <!-- Center Stage: Cover + Floating Dual-Line Lyrics OR Full Scrolling Lyrics -->
-        <div class="salt-np-stage">
-          <!-- Cover Hero Mode -->
-          <div v-if="!showFullLyrics" class="salt-cover-hero">
+        <!-- Center Stage: Cover + Info/Preview Page (0) <-> Swipe to Full Lyrics Page (1) -->
+        <div
+          class="salt-np-stage"
+          @touchstart.passive="onStageTouchStart"
+          @touchend.passive="onStageTouchEnd"
+          @pointerdown="onStagePointerDown"
+          @pointerup="onStagePointerUp"
+        >
+          <!-- Cover & Info Hero Page (Page 0) -->
+          <div v-if="!isLyricsPage" class="salt-cover-hero">
             <div class="salt-artwork-wrap">
               <img
                 v-if="player.currentCover.url"
@@ -52,7 +51,7 @@
             </div>
 
             <!-- Salt-style 2-line preview right above progress bar -->
-            <div class="salt-mini-lyrics" @click="showFullLyrics = true">
+            <div class="salt-mini-lyrics" @click="player.nowPlayingPage = 1">
               <div class="salt-mini-line--active">
                 {{ player.activeLyricLine?.text || (player.currentLyrics.lines.length ? '...' : t.player.noLyrics) }}
               </div>
@@ -62,11 +61,11 @@
             </div>
           </div>
 
-          <!-- Full Scrolling Lyrics Mode (Salt-style pure typography focus) -->
+          <!-- Full Scrolling Lyrics Page (Page 1, or side-by-side on wide desktop when on Page 0) -->
           <div
             ref="lyricsScrollRef"
             class="salt-lyrics-scroll"
-            :class="{ 'salt-lyrics-scroll--desktop-side': !showFullLyrics }"
+            :class="{ 'salt-lyrics-scroll--desktop-side': !isLyricsPage }"
           >
             <div v-if="player.currentLyrics.lines.length === 0" class="salt-no-lyrics">
               <p>{{ t.player.noLyrics }}</p>
@@ -130,8 +129,22 @@
           </div>
         </div>
 
-        <!-- Bottom Player Deck: Minimalist Progress, Transport, 5-Icon Bar -->
+        <!-- Bottom Player Deck: Page Dots, Minimalist Progress, Transport, 5-Icon Bar -->
         <footer class="salt-np-deck">
+          <div class="salt-page-dots">
+            <button
+              class="salt-page-dot"
+              :class="{ 'salt-page-dot--active': !isLyricsPage }"
+              @click="player.nowPlayingPage = 0"
+              aria-label="Cover"
+            ></button>
+            <button
+              class="salt-page-dot"
+              :class="{ 'salt-page-dot--active': isLyricsPage }"
+              @click="player.nowPlayingPage = 1"
+              aria-label="Lyrics"
+            ></button>
+          </div>
           <div class="salt-progress-wrap">
             <input
               type="range"
@@ -256,8 +269,47 @@ const player = usePlayerStore();
 const settings = useSettingsStore();
 
 const lyricsScrollRef = ref<HTMLElement | null>(null);
-const showFullLyrics = ref(false);
+const isLyricsPage = computed(() => player.nowPlayingPage === 1);
 const showAssetSheet = ref(false);
+
+let swipeStartX = 0;
+let swipeStartY = 0;
+let swipeActive = false;
+
+function handleHorizontalSwipe(dx: number, dy: number) {
+  if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+    player.nowPlayingPage = player.nowPlayingPage === 0 ? 1 : 0;
+  }
+}
+
+function onStageTouchStart(e: TouchEvent) {
+  const touch = e.touches[0];
+  if (!touch) return;
+  swipeStartX = touch.clientX;
+  swipeStartY = touch.clientY;
+  swipeActive = true;
+}
+
+function onStageTouchEnd(e: TouchEvent) {
+  if (!swipeActive) return;
+  swipeActive = false;
+  const touch = e.changedTouches[0];
+  if (!touch) return;
+  handleHorizontalSwipe(touch.clientX - swipeStartX, touch.clientY - swipeStartY);
+}
+
+function onStagePointerDown(e: PointerEvent) {
+  if (e.pointerType === 'touch') return;
+  swipeStartX = e.clientX;
+  swipeStartY = e.clientY;
+  swipeActive = true;
+}
+
+function onStagePointerUp(e: PointerEvent) {
+  if (e.pointerType === 'touch' || !swipeActive) return;
+  swipeActive = false;
+  handleHorizontalSwipe(e.clientX - swipeStartX, e.clientY - swipeStartY);
+}
 
 const palette = ref<ExtractedPalette>({
   primary: 'rgb(20, 35, 62)',
@@ -455,6 +507,31 @@ async function onUploadLrc(e: Event) {
   align-items: center;
   justify-content: center;
   gap: 36px;
+  touch-action: pan-y;
+}
+
+.salt-page-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-bottom: -4px;
+}
+
+.salt-page-dot {
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  cursor: pointer;
+  transition: width 0.2s ease, background 0.2s ease;
+}
+
+.salt-page-dot--active {
+  width: 16px;
+  background: rgba(255, 255, 255, 0.88);
 }
 
 .salt-cover-hero {
@@ -732,6 +809,10 @@ async function onUploadLrc(e: Event) {
 @media (max-width: 820px) {
   .salt-lyrics-scroll--desktop-side {
     display: none;
+  }
+
+  .salt-page-dots {
+    display: flex;
   }
 }
 </style>

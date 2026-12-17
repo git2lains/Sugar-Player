@@ -1,6 +1,7 @@
 package com.sugarplayer.app;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.Intent;
@@ -10,10 +11,12 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
 
+import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSArray;
@@ -21,12 +24,14 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -53,6 +58,16 @@ public class SugarNativeAudioPlugin extends Plugin {
 
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private final AtomicInteger headerReadSeq = new AtomicInteger(0);
+    private static SugarNativeAudioPlugin activeInstance = null;
+
+    public static boolean dispatchBackPressed() {
+        SugarNativeAudioPlugin inst = activeInstance;
+        if (inst != null && inst.hasListeners("backPressed")) {
+            inst.notifyListeners("backPressed", new JSObject());
+            return true;
+        }
+        return false;
+    }
 
     private static final List<String> EXCLUDED_PATH_FRAGMENTS = Arrays.asList(
         "/android/data/",
@@ -80,6 +95,7 @@ public class SugarNativeAudioPlugin extends Plugin {
     @Override
     public void load() {
         super.load();
+        activeInstance = this;
         SugarAudioService.setCommandCallback((action, posMs) -> {
             JSObject data = new JSObject();
             data.put("action", action);
@@ -196,10 +212,79 @@ public class SugarNativeAudioPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void minimizeApp(PluginCall call) {
+        MainActivity.moveToBackground();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void pickScanFolder(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        );
+        startActivityForResult(call, intent, "handleFolderPicked");
+    }
+
+    @ActivityCallback
+    private void handleFolderPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
+            call.resolve(new JSObject().put("cancelled", true));
+            return;
+        }
+        Uri treeUri = result.getData().getData();
+        if (treeUri == null) {
+            call.resolve(new JSObject().put("cancelled", true));
+            return;
+        }
+        try {
+            int takeFlags = result.getData().getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+            getContext().getContentResolver().takePersistableUriPermission(treeUri, takeFlags);
+        } catch (Exception ignored) {}
+
+        String docId = DocumentsContract.getTreeDocumentId(treeUri);
+        String relPath = docId;
+        int colon = docId.indexOf(':');
+        if (colon >= 0) {
+            relPath = docId.substring(colon + 1);
+        }
+        String normPath = relPath.replace('\\', '/').replaceAll("^/+|/+$", "");
+        String name = normPath.contains("/")
+            ? normPath.substring(normPath.lastIndexOf('/') + 1)
+            : (normPath.isEmpty() ? "Internal Storage" : normPath);
+
+        JSObject ret = new JSObject();
+        ret.put("cancelled", false);
+        ret.put("uri", treeUri.toString());
+        ret.put("path", normPath.isEmpty() ? "/" : "/" + normPath);
+        ret.put("name", name);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void scanDeviceAudio(PluginCall call) {
         if (!hasAudioPermission()) {
             call.reject("Audio storage permission denied");
             return;
+        }
+        List<String> folderFilters = new ArrayList<>();
+        JSArray reqFolders = call.getArray("folders");
+        if (reqFolders != null) {
+            for (int i = 0; i < reqFolders.length(); i++) {
+                try {
+                    String f = reqFolders.getString(i);
+                    if (f != null && !f.trim().isEmpty()) {
+                        String norm = f.trim().toLowerCase().replace('\\', '/');
+                        if (!norm.equals("/")) {
+                            if (!norm.startsWith("/")) norm = "/" + norm;
+                            if (!norm.endsWith("/")) norm = norm + "/";
+                            folderFilters.add(norm);
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
         }
         JSArray files = new JSArray();
         ContentResolver resolver = getContext().getContentResolver();
@@ -243,6 +328,18 @@ public class SugarNativeAudioPlugin extends Plugin {
                     String name = cursor.getString(nameCol);
                     String path = cursor.getString(dataCol);
                     if (name == null || isNonMusicPath(path)) continue;
+
+                    if (!folderFilters.isEmpty() && path != null) {
+                        String lowerPath = path.toLowerCase().replace('\\', '/');
+                        boolean inSelectedFolder = false;
+                        for (String filter : folderFilters) {
+                            if (lowerPath.contains(filter)) {
+                                inSelectedFolder = true;
+                                break;
+                            }
+                        }
+                        if (!inSelectedFolder) continue;
+                    }
 
                     String lower = name.toLowerCase();
                     boolean supported = false;

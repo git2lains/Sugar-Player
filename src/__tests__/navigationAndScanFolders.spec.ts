@@ -1,0 +1,70 @@
+import { describe, expect, it, beforeEach } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+import { usePlayerStore } from '@/stores/playerStore';
+import { useSettingsStore } from '@/stores/settingsStore';
+
+describe('Back navigation & scan folder management', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('opens Now Playing on Cover page (0) and navigates Back inward to library', () => {
+    const player = usePlayerStore();
+    player.activeTab = 'artists';
+    player.selectedArtist = 'A-Lin';
+    player.openNowPlaying();
+
+    expect(player.showNowPlaying).toBe(true);
+    expect(player.nowPlayingPage).toBe(0);
+
+    // Swipe to lyrics page, open queue drawer
+    player.nowPlayingPage = 1;
+    player.showQueueDrawer = true;
+
+    // 1st Back: closes PlayQueueDrawer
+    expect(player.handleBackNavigation()).toBe(true);
+    expect(player.showQueueDrawer).toBe(false);
+    expect(player.showNowPlaying).toBe(true);
+
+    // 2nd Back: exits NowPlaying (even from Lyrics page 1) directly back to music list ('library')
+    expect(player.handleBackNavigation()).toBe(true);
+    expect(player.showNowPlaying).toBe(false);
+    expect(player.nowPlayingPage).toBe(0);
+    expect(player.activeTab).toBe('library');
+
+    // Clear selectedArtist if set while back
+    expect(player.handleBackNavigation()).toBe(true);
+    expect(player.selectedArtist).toBeNull();
+
+    // At root library with no overlays -> returns false (can minimize app)
+    expect(player.handleBackNavigation()).toBe(false);
+  });
+
+  it('navigates back to library from non-library tabs such as settings or equalizer', () => {
+    const player = usePlayerStore();
+    player.activeTab = 'settings';
+
+    expect(player.handleBackNavigation()).toBe(true);
+    expect(player.activeTab).toBe('library');
+    expect(player.handleBackNavigation()).toBe(false);
+  });
+
+  it('adds, toggles, deduplicates, and removes configured scan folders', () => {
+    const settings = useSettingsStore();
+
+    settings.addScanFolder({ name: 'Music', path: 'Music/' });
+    settings.addScanFolder({ name: 'Music', path: 'Music/' }); // duplicate path ignored
+    settings.addScanFolder({ name: 'OPUS', path: 'Download/OPUS/' });
+
+    expect(settings.scanFolders).toHaveLength(2);
+    expect(settings.scanFolders[0].enabled).toBe(true);
+
+    const firstId = settings.scanFolders[0].id;
+    settings.toggleScanFolder(firstId);
+    expect(settings.scanFolders[0].enabled).toBe(false);
+
+    settings.removeScanFolder(firstId);
+    expect(settings.scanFolders).toHaveLength(1);
+    expect(settings.scanFolders[0].name).toBe('OPUS');
+  });
+});

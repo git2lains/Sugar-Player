@@ -18,6 +18,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from '@/i18n';
 import { usePlayerStore } from '@/stores/playerStore';
+import { useSettingsStore } from '@/stores/settingsStore';
 import {
   checkPlatformPermissions,
   getLastDirectoryHandle,
@@ -28,6 +29,7 @@ import { scanFromSavedDirectoryHandle, scanNativeMobileLibrary } from '@/service
 
 const { t } = useI18n();
 const player = usePlayerStore();
+const settings = useSettingsStore();
 const permInfo = ref<PermissionStateInfo | null>(null);
 
 const isMobile = computed(() => permInfo.value?.platform === 'android' || permInfo.value?.platform === 'ios');
@@ -53,7 +55,8 @@ onMounted(async () => {
   }
   // Only auto-scan on Android when library cache is empty and permission is granted
   if (permInfo.value.platform === 'android' && permInfo.value.granted && player.tracks.length === 0) {
-    const res = await scanNativeMobileLibrary().catch(() => null);
+    const enabledFolders = settings.scanFolders.filter((f) => f.enabled).map((f) => f.path);
+    const res = await scanNativeMobileLibrary(enabledFolders).catch(() => null);
     if (res && res.tracks.length > 0) {
       await player.mergeImportedTracks(res.tracks);
     }
@@ -66,7 +69,8 @@ async function handleGrantOrRestore() {
 
   if (permInfo.value?.platform === 'android') {
     if (player.tracks.length === 0) {
-      const res = await scanNativeMobileLibrary();
+      const enabledFolders = settings.scanFolders.filter((f) => f.enabled).map((f) => f.path);
+      const res = await scanNativeMobileLibrary(enabledFolders);
       if (res.tracks.length > 0) {
         await player.mergeImportedTracks(res.tracks);
       }

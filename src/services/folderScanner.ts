@@ -14,6 +14,7 @@ import SugarNativeAudio from '@/native/sugarNativeAudio';
 export interface ScanResult {
   tracks: Track[];
   hasOpus: boolean;
+  folderName?: string;
 }
 
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'bmp']);
@@ -167,12 +168,13 @@ export async function scanWithDirectoryPicker(): Promise<ScanResult | null> {
   const dirHandle = await picker({ mode: 'read' });
   await saveLastDirectoryHandle(dirHandle);
   const entries = await collectDirectoryRecursive(dirHandle, dirHandle.name);
-  return processFileEntries(entries, dirHandle.name);
+  const res = await processFileEntries(entries, dirHandle.name);
+  return { ...res, folderName: dirHandle.name };
 }
 
 export async function scanFromSavedDirectoryHandle(dirHandle: FileSystemDirectoryHandle): Promise<ScanResult> {
-  const entries = await collectDirectoryRecursive(dirHandle, dirHandle.name);
-  return processFileEntries(entries, dirHandle.name);
+  const res = await processFileEntries(await collectDirectoryRecursive(dirHandle, dirHandle.name), dirHandle.name);
+  return { ...res, folderName: dirHandle.name };
 }
 
 export async function scanFromFileList(fileList: FileList): Promise<ScanResult> {
@@ -188,14 +190,18 @@ export async function scanFromFileList(fileList: FileList): Promise<ScanResult> 
     entries.push({ file, relativePath: rel });
   }
 
-  return processFileEntries(entries, folderName);
+  const res = await processFileEntries(entries, folderName);
+  return { ...res, folderName };
 }
 
 /**
  * Scan native device music on Capacitor Android/iOS via SugarNativeAudio plugin.
+ * Supports filtering to user-configured scan folders.
  */
-export async function scanNativeMobileLibrary(): Promise<ScanResult> {
-  const res = await SugarNativeAudio.scanDeviceAudio();
+export async function scanNativeMobileLibrary(folderFilters?: string[]): Promise<ScanResult> {
+  const res = await SugarNativeAudio.scanDeviceAudio(
+    folderFilters && folderFilters.length > 0 ? { folders: folderFilters } : undefined
+  );
   const tracks: Track[] = [];
   let hasOpus = false;
 

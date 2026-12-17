@@ -6,8 +6,10 @@ export interface SugarNativeAudioPlugin {
   checkAudioPermissions(): Promise<{ granted: boolean; status: string }>;
   checkOverlayPermission(): Promise<{ granted: boolean }>;
   requestOverlayPermission(): Promise<{ granted: boolean }>;
+  minimizeApp(): Promise<void>;
+  pickScanFolder(): Promise<{ cancelled: boolean; uri?: string; path?: string; name?: string }>;
   readTrackHeaderBytes(options: { uri: string; maxBytes?: number }): Promise<{ base64: string }>;
-  scanDeviceAudio(): Promise<{
+  scanDeviceAudio(options?: { folders?: string[] }): Promise<{
     files: Array<{
       uri: string;
       name: string;
@@ -46,9 +48,9 @@ export interface SugarNativeAudioPlugin {
     fontSize: number;
   }): Promise<void>;
   addListener(
-    eventName: 'mediaCommand' | 'overlayLyricEvent',
+    eventName: 'mediaCommand' | 'overlayLyricEvent' | 'backPressed',
     listenerFunc: (data: {
-      action: 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seek' | 'locked' | 'unlocked' | 'closed';
+      action?: 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seek' | 'locked' | 'unlocked' | 'closed';
       position?: number;
     }) => void
   ): Promise<PluginListenerHandle>;
@@ -67,6 +69,10 @@ const SugarNativeAudio = registerPlugin<SugarNativeAudioPlugin>('SugarNativeAudi
     },
     async requestOverlayPermission() {
       return { granted: true };
+    },
+    async minimizeApp() {},
+    async pickScanFolder() {
+      return { cancelled: true };
     },
     async readTrackHeaderBytes() {
       return { base64: '' };

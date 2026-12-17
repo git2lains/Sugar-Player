@@ -126,11 +126,20 @@ export interface UiAppearanceConfig {
   albumArtBackdrop: boolean;
 }
 
+export interface ScanFolderItem {
+  id: string;
+  name: string;
+  path: string;
+  uri?: string;
+  enabled: boolean;
+}
+
 export interface AppSettings {
   theme: ThemeMode;
   language: LanguageCode;
   uiAppearance: UiAppearanceConfig;
   desktopLyric: DesktopLyricConfig;
+  scanFolders: ScanFolderItem[];
   neteaseApiBase: string;
   simulateIosOpusCheck: boolean;
   ffmpegCached: boolean;

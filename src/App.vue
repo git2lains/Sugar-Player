@@ -44,10 +44,12 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { onMounted, onUnmounted, ref, watch } from 'vue';
+import type { PluginListenerHandle } from '@capacitor/core';
 import { usePlayerStore } from '@/stores/playerStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useEqStore } from '@/stores/eqStore';
+import SugarNativeAudio from '@/native/sugarNativeAudio';
 import { extractCoverPalette, type ExtractedPalette } from '@/utils/colorExtractor';
 import TopBar from '@/components/TopBar.vue';
 import SideNav from '@/components/SideNav.vue';
@@ -92,10 +94,64 @@ watch(
   }
 );
 
+let backListener: PluginListenerHandle | null = null;
+let hasHistoryGuard = false;
+let suppressHistoryPush = false;
+
+function isAtAppRoot(): boolean {
+  return (
+    !player.showQueueDrawer &&
+    !player.showNowPlaying &&
+    !player.pendingOpusTrack &&
+    player.activeTab === 'library'
+  );
+}
+
+function onPopState() {
+  hasHistoryGuard = false;
+  suppressHistoryPush = true;
+  player.handleBackNavigation();
+  setTimeout(() => {
+    suppressHistoryPush = false;
+    if (!isAtAppRoot() && !hasHistoryGuard && typeof window !== 'undefined') {
+      window.history.pushState({ sugarNav: true }, '');
+      hasHistoryGuard = true;
+    }
+  }, 0);
+}
+
+watch(
+  () => [player.showQueueDrawer, player.showNowPlaying, Boolean(player.pendingOpusTrack), player.activeTab],
+  () => {
+    if (suppressHistoryPush || typeof window === 'undefined') return;
+    if (!isAtAppRoot() && !hasHistoryGuard) {
+      window.history.pushState({ sugarNav: true }, '');
+      hasHistoryGuard = true;
+    }
+  }
+);
+
 onMounted(async () => {
   await settings.init();
   await eq.init();
   await player.init();
+
+  backListener = await SugarNativeAudio.addListener('backPressed', () => {
+    if (!player.handleBackNavigation()) {
+      void SugarNativeAudio.minimizeApp();
+    }
+  }).catch(() => null);
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('popstate', onPopState);
+  }
+});
+
+onUnmounted(() => {
+  void backListener?.remove();
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('popstate', onPopState);
+  }
 });
 </script>
 

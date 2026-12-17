@@ -3,9 +3,18 @@
     <div v-if="player.showQueueDrawer" class="queue-backdrop" @click.self="player.showQueueDrawer = false">
       <aside class="queue-drawer glass-panel-elevated">
         <div class="queue-header">
-          <div>
-            <h3>{{ t.player.queueTitle }} ({{ player.queueTracks.length }})</h3>
-            <span class="mode-badge">{{ t.player.modes[player.playMode] }}</span>
+          <div class="queue-title-row">
+            <div>
+              <h3>{{ t.player.queueTitle }} ({{ player.queueTracks.length }})</h3>
+              <span class="mode-badge">{{ t.player.modes[player.playMode] }}</span>
+            </div>
+            <button
+              class="queue-close-btn"
+              :title="t.common.close"
+              @click="player.showQueueDrawer = false"
+            >
+              <SugarIcon name="close" :size="18" />
+            </button>
           </div>
           <div class="queue-actions">
             <button class="glass-btn" @click="player.cyclePlayMode()">
@@ -76,8 +85,29 @@ const player = usePlayerStore();
   gap: 10px;
 }
 
+.queue-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 .queue-header h3 {
   margin: 0;
+}
+
+.queue-close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--text-primary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .mode-badge {

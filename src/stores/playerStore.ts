@@ -53,6 +53,7 @@ export const usePlayerStore = defineStore('player', {
     selectedArtist: null as string | null,
     selectedPlaylistId: null as string | null,
     showNowPlaying: false,
+    nowPlayingPage: 0 as 0 | 1,
     showQueueDrawer: false,
     pendingOpusTrack: null as Track | null,
     currentLyrics: {
@@ -177,6 +178,48 @@ export const usePlayerStore = defineStore('player', {
         this.queueTrackIds = this.tracks.map((t) => t.id);
         this.originalQueueIds = this.queueTrackIds.slice();
       }
+    },
+
+    async replaceLibraryTracks(newTracks: Track[]): Promise<void> {
+      this.tracks = newTracks;
+      await saveTracksToCache(this.tracks);
+      this.artistCache = buildArtistCacheEntries(this.tracks);
+      await saveArtistCache(this.artistCache);
+      const ids = this.tracks.map((t) => t.id);
+      this.originalQueueIds = ids.slice();
+      this.queueTrackIds = this.playMode === 'random' ? unbiasedShuffle(ids) : ids.slice();
+    },
+
+    openNowPlaying(): void {
+      this.nowPlayingPage = 0;
+      this.showNowPlaying = true;
+    },
+
+    handleBackNavigation(): boolean {
+      if (this.pendingOpusTrack) {
+        this.pendingOpusTrack = null;
+        return true;
+      }
+      if (this.showQueueDrawer) {
+        this.showQueueDrawer = false;
+        return true;
+      }
+      if (this.showNowPlaying) {
+        // Triggering Android Back from Cover or Lyrics returns to Music List
+        this.showNowPlaying = false;
+        this.nowPlayingPage = 0;
+        this.activeTab = 'library';
+        return true;
+      }
+      if (this.selectedArtist) {
+        this.selectedArtist = null;
+        return true;
+      }
+      if (this.activeTab !== 'library') {
+        this.activeTab = 'library';
+        return true;
+      }
+      return false;
     },
 
     async removeTrackFromLibrary(trackId: string): Promise<void> {
