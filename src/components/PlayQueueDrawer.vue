@@ -1,5 +1,5 @@
 <template>
-  <transition name="fade">
+  <transition name="queue-slide">
     <div v-if="player.showQueueDrawer" class="queue-backdrop" @click.self="player.showQueueDrawer = false">
       <aside class="queue-drawer glass-panel-elevated">
         <div class="queue-header">
@@ -176,5 +176,33 @@ const player = usePlayerStore();
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.queue-slide-enter-active,
+.queue-slide-leave-active {
+  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.queue-slide-enter-active .queue-drawer,
+.queue-slide-leave-active .queue-drawer {
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.26s ease;
+}
+
+.queue-slide-enter-from,
+.queue-slide-leave-to {
+  opacity: 0;
+}
+
+.queue-slide-enter-from .queue-drawer,
+.queue-slide-leave-to .queue-drawer {
+  transform: translate3d(32px, 0, 0);
+  opacity: 0.5;
+}
+
+@media (max-width: 640px) {
+  .queue-slide-enter-from .queue-drawer,
+  .queue-slide-leave-to .queue-drawer {
+    transform: translate3d(0, 100%, 0);
+  }
 }
 </style>

@@ -8,17 +8,17 @@ describe('Back navigation & scan folder management', () => {
     setActivePinia(createPinia());
   });
 
-  it('opens Now Playing on Cover page (0) and navigates Back inward to library', () => {
+  it('opens Now Playing on Cover page (1) and navigates Back inward to library', () => {
     const player = usePlayerStore();
     player.activeTab = 'artists';
     player.selectedArtist = 'A-Lin';
     player.openNowPlaying();
 
     expect(player.showNowPlaying).toBe(true);
-    expect(player.nowPlayingPage).toBe(0);
+    expect(player.nowPlayingPage).toBe(1);
 
-    // Swipe to lyrics page, open queue drawer
-    player.nowPlayingPage = 1;
+    // Swipe to lyrics page (2), open queue drawer
+    player.nowPlayingPage = 2;
     player.showQueueDrawer = true;
 
     // 1st Back: closes PlayQueueDrawer
@@ -26,10 +26,10 @@ describe('Back navigation & scan folder management', () => {
     expect(player.showQueueDrawer).toBe(false);
     expect(player.showNowPlaying).toBe(true);
 
-    // 2nd Back: exits NowPlaying (even from Lyrics page 1) directly back to music list ('library')
+    // 2nd Back: exits NowPlaying (even from Lyrics page 2) directly back to music list ('library')
     expect(player.handleBackNavigation()).toBe(true);
     expect(player.showNowPlaying).toBe(false);
-    expect(player.nowPlayingPage).toBe(0);
+    expect(player.nowPlayingPage).toBe(1);
     expect(player.activeTab).toBe('library');
 
     // Clear selectedArtist if set while back

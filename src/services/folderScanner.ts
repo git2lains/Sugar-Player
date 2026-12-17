@@ -113,6 +113,10 @@ async function processFileEntries(
       await idbSet('embedded_covers', id, meta.coverBlob);
     }
 
+    const computedBitrate =
+      meta.bitrate ||
+      (meta.durationHint && meta.durationHint > 0 ? Math.round((file.size * 8) / (meta.durationHint * 1000)) : undefined);
+
     tracks.push({
       id,
       fileName: file.name,
@@ -124,6 +128,8 @@ async function processFileEntries(
       duration: meta.durationHint || 0,
       format,
       size: file.size,
+      sampleRate: meta.sampleRate,
+      bitrate: computedBitrate,
       lastModified: file.lastModified,
       folderName,
       localLrcKey,
@@ -267,6 +273,8 @@ export async function hydrateTrackMetadataOnDemand(track: Track): Promise<Track>
         await idbSet('embedded_covers', track.id, meta.coverBlob);
         updated.hasEmbeddedCover = true;
       }
+      if (meta.sampleRate && !updated.sampleRate) updated.sampleRate = meta.sampleRate;
+      if (meta.bitrate && !updated.bitrate) updated.bitrate = meta.bitrate;
       return updated;
     }
 
@@ -291,6 +299,8 @@ export async function hydrateTrackMetadataOnDemand(track: Track): Promise<Track>
           await idbSet('embedded_covers', track.id, meta.coverBlob);
           updated.hasEmbeddedCover = true;
         }
+        if (meta.sampleRate && !updated.sampleRate) updated.sampleRate = meta.sampleRate;
+        if (meta.bitrate && !updated.bitrate) updated.bitrate = meta.bitrate;
         if (meta.lyrics || meta.coverBlob || bytes.length < maxBytes) {
           break;
         }

@@ -20,11 +20,13 @@
       <main class="main-content glass-panel">
         <PermissionBanner />
 
-        <LibraryView v-if="player.activeTab === 'library'" />
-        <ArtistsView v-else-if="player.activeTab === 'artists'" />
-        <PlaylistsView v-else-if="player.activeTab === 'playlists'" />
-        <EqualizerView v-else-if="player.activeTab === 'equalizer'" />
-        <SettingsAboutView v-else-if="player.activeTab === 'settings'" />
+        <transition name="view-fade" mode="out-in">
+          <LibraryView v-if="player.activeTab === 'library'" key="library" />
+          <ArtistsView v-else-if="player.activeTab === 'artists'" key="artists" />
+          <PlaylistsView v-else-if="player.activeTab === 'playlists'" key="playlists" />
+          <EqualizerView v-else-if="player.activeTab === 'equalizer'" key="equalizer" />
+          <SettingsAboutView v-else-if="player.activeTab === 'settings'" key="settings" />
+        </transition>
       </main>
     </div>
 
@@ -169,12 +171,27 @@ onUnmounted(() => {
 
 .toast-enter-active,
 .toast-leave-active {
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .toast-enter-from,
 .toast-leave-to {
   opacity: 0;
   transform: translate(-50%, -10px);
+}
+
+.view-fade-enter-active,
+.view-fade-leave-active {
+  transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.view-fade-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.view-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
 }
 </style>

@@ -67,14 +67,17 @@ export const useSettingsStore = defineStore('settings', {
     applyTheme(): void {
       if (typeof document === 'undefined') return;
       const root = document.documentElement;
+      const opacity = Math.max(0, Math.min(0.95, this.uiAppearance.glassOpacity));
+      const blur = Math.max(0, this.uiAppearance.glassBlur);
       root.setAttribute('data-theme', this.theme);
       root.style.setProperty('--user-bg-base', this.uiAppearance.backgroundColor);
-      root.style.setProperty('--glass-opacity', String(this.uiAppearance.glassOpacity));
+      root.style.setProperty('--glass-opacity', String(opacity));
       root.style.setProperty(
         '--glass-elevated-opacity',
-        String(Math.min(0.95, this.uiAppearance.glassOpacity + 0.24))
+        String(opacity <= 0 ? 0 : Math.min(0.95, opacity * 1.35 + 0.08))
       );
-      root.style.setProperty('--glass-blur', `${this.uiAppearance.glassBlur}px`);
+      root.style.setProperty('--glass-specular', opacity <= 0 ? '0' : '1');
+      root.style.setProperty('--glass-blur', `${blur}px`);
     },
     toggleTheme(): void {
       const prevDefault = defaultUiAppearance(this.theme).backgroundColor.toLowerCase();

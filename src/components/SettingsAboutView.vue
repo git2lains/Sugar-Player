@@ -66,7 +66,7 @@
           <span class="color-hex">{{ Math.round(settings.uiAppearance.glassOpacity * 100) }}%</span>
           <input
             type="range"
-            min="0.12"
+            min="0"
             max="0.92"
             step="0.02"
             :value="settings.uiAppearance.glassOpacity"
@@ -82,7 +82,7 @@
           <span class="color-hex">{{ settings.uiAppearance.glassBlur }}px</span>
           <input
             type="range"
-            min="4"
+            min="0"
             max="42"
             step="1"
             :value="settings.uiAppearance.glassBlur"
@@ -150,10 +150,14 @@
         </div>
       </div>
 
-      <div class="btn-group">
+      <div class="btn-group btn-group--wrap">
         <button class="glass-btn" @click="addConfiguredFolder">
           <SugarIcon name="folder" :size="14" />
           <span>{{ t.settings.addFolderBtn }}</span>
+        </button>
+        <button class="glass-btn" @click="triggerFilesPick">
+          <SugarIcon name="file-plus" :size="14" />
+          <span>{{ t.topBar.importFiles }}</span>
         </button>
         <button class="glass-btn glass-btn--primary" :disabled="scanningFolders" @click="scanConfiguredFolders">
           <SugarIcon name="search" :size="14" />
@@ -164,10 +168,18 @@
         ref="settingsFolderInputRef"
         type="file"
         webkitdirectory
+        directory
+        multiple
+        hidden
+        @change="onSettingsWebFolderPicked"
+      />
+      <input
+        ref="settingsFilesInputRef"
+        type="file"
         multiple
         accept=".flac,.wav,.m4a,.mp3,.opus,.ogg,.lrc,.jpg,.jpeg,.png,.webp"
         hidden
-        @change="onSettingsWebFolderPicked"
+        @change="onSettingsWebFilesPicked"
       />
     </div>
 
@@ -292,8 +304,8 @@
       </div>
     </div>
 
-    <!-- iOS Opus & FFmpeg Engine -->
-    <div class="glass-panel section-card">
+    <!-- iOS Opus & FFmpeg Engine (only shown on iOS) -->
+    <div v-if="isIosPlatform" class="glass-panel section-card">
       <h3>{{ t.settings.compatTitle }}</h3>
       <div class="setting-row">
         <span>{{ t.settings.ffmpegStatus }}</span>
@@ -393,10 +405,27 @@ const player = usePlayerStore();
 const downloadingFfmpeg = ref(false);
 const progress = ref(0);
 const isAndroidPlatform = computed(() => Capacitor.getPlatform() === 'android');
+const isIosPlatform = computed(() => Capacitor.getPlatform() === 'ios');
 const overlayGranted = ref(true);
 const storageGranted = ref(true);
 const scanningFolders = ref(false);
 const settingsFolderInputRef = ref<HTMLInputElement | null>(null);
+const settingsFilesInputRef = ref<HTMLInputElement | null>(null);
+
+function triggerFilesPick() {
+  settingsFilesInputRef.value?.click();
+}
+
+async function onSettingsWebFilesPicked(e: Event) {
+  const input = e.target as HTMLInputElement;
+  if (!input.files || input.files.length === 0) return;
+  const res = await scanFromFileList(input.files);
+  if (res.tracks.length > 0) {
+    await player.mergeImportedTracks(res.tracks);
+  }
+  player.showToast(`${t.value.settings.scanDoneToast} (${res.tracks.length})`);
+  input.value = '';
+}
 
 async function refreshOverlayStatus() {
   if (!isAndroidPlatform.value) return;
@@ -704,6 +733,10 @@ async function handleClearCache() {
 .btn-group {
   display: flex;
   gap: 8px;
+}
+
+.btn-group--wrap {
+  flex-wrap: wrap;
 }
 
 .lyric-preview-stage {

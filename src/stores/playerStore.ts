@@ -53,7 +53,7 @@ export const usePlayerStore = defineStore('player', {
     selectedArtist: null as string | null,
     selectedPlaylistId: null as string | null,
     showNowPlaying: false,
-    nowPlayingPage: 0 as 0 | 1,
+    nowPlayingPage: 1 as 0 | 1 | 2,
     showQueueDrawer: false,
     pendingOpusTrack: null as Track | null,
     currentLyrics: {
@@ -191,7 +191,7 @@ export const usePlayerStore = defineStore('player', {
     },
 
     openNowPlaying(): void {
-      this.nowPlayingPage = 0;
+      this.nowPlayingPage = 1;
       this.showNowPlaying = true;
     },
 
@@ -205,9 +205,9 @@ export const usePlayerStore = defineStore('player', {
         return true;
       }
       if (this.showNowPlaying) {
-        // Triggering Android Back from Cover or Lyrics returns to Music List
+        // Triggering Android Back from Info, Cover, or Lyrics returns to Music List
         this.showNowPlaying = false;
-        this.nowPlayingPage = 0;
+        this.nowPlayingPage = 1;
         this.activeTab = 'library';
         return true;
       }
@@ -287,7 +287,9 @@ export const usePlayerStore = defineStore('player', {
 
       if (
         hydrated.embeddedLyrics !== track.embeddedLyrics ||
-        hydrated.hasEmbeddedCover !== track.hasEmbeddedCover
+        hydrated.hasEmbeddedCover !== track.hasEmbeddedCover ||
+        hydrated.sampleRate !== track.sampleRate ||
+        hydrated.bitrate !== track.bitrate
       ) {
         const idx = this.tracks.findIndex((t) => t.id === track.id);
         if (idx >= 0) {

@@ -54,6 +54,8 @@ export interface Track {
   duration: number;
   format: AudioFormat;
   size: number;
+  sampleRate?: number;
+  bitrate?: number;
   lastModified: number;
   folderName: string;
   /** Matched local .lrc file handle or content reference key */

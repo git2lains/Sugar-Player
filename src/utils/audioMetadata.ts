@@ -8,6 +8,8 @@ export interface ParsedAudioMetadata {
   lyrics?: string;
   coverBlob?: Blob;
   durationHint?: number;
+  sampleRate?: number;
+  bitrate?: number;
 }
 
 const MAX_HEADER_BYTES = 12 * 1024 * 1024; // Support high-res embedded covers up to 12MB
@@ -141,8 +143,11 @@ function parseFlac(bytes: Uint8Array): ParsedAudioMetadata {
         (block[15] << 16) +
         (block[16] << 8) +
         block[17];
-      if (sampleRate > 0 && totalSamples > 0) {
-        meta.durationHint = totalSamples / sampleRate;
+      if (sampleRate > 0) {
+        meta.sampleRate = sampleRate;
+        if (totalSamples > 0) {
+          meta.durationHint = totalSamples / sampleRate;
+        }
       }
     } else if (blockType === 4) {
       parseVorbisCommentBlock(block, meta);
@@ -206,8 +211,22 @@ function parseOggOpusOrVorbis(bytes: Uint8Array): { meta: ParsedAudioMetadata; h
 
   for (const pkt of packetBuffers) {
     const magic8 = new TextDecoder('ascii').decode(pkt.subarray(0, 8));
-    if (magic8 === 'OpusTags') {
+    if (magic8 === 'OpusHead' && pkt.length >= 16) {
+      const view = new DataView(pkt.buffer, pkt.byteOffset, pkt.byteLength);
+      const origSampleRate = view.getUint32(12, true);
+      meta.sampleRate = origSampleRate > 0 ? origSampleRate : 48000;
+    } else if (magic8 === 'OpusTags') {
       parseVorbisCommentBlock(pkt.subarray(8), meta);
+    } else if (
+      pkt.length >= 24 &&
+      new TextDecoder('ascii').decode(pkt.subarray(1, 7)) === 'vorbis' &&
+      pkt[0] === 1
+    ) {
+      const view = new DataView(pkt.buffer, pkt.byteOffset, pkt.byteLength);
+      const sr = view.getUint32(12, true);
+      const nominalBr = view.getUint32(20, true);
+      if (sr > 0) meta.sampleRate = sr;
+      if (nominalBr > 0) meta.bitrate = Math.round(nominalBr / 1000);
     } else if (
       pkt.length > 7 &&
       new TextDecoder('ascii').decode(pkt.subarray(1, 7)) === 'vorbis' &&
@@ -297,6 +316,29 @@ function parseId3v2(bytes: Uint8Array, startOffset = 0): ParsedAudioMetadata {
     pos += frameSize;
   }
 
+  // Probe first MPEG-1/2 Layer III frame after ID3v2 tag for sampleRate & bitrate
+  const srTable: Record<number, number[]> = {
+    3: [44100, 48000, 32000],
+    2: [22050, 24000, 16000],
+    0: [11025, 12000, 8000]
+  };
+  const brV1L3 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+  const brV2L3 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+  const probeLimit = Math.min(bytes.length - 4, end + 8192);
+  for (let p = end; p <= probeLimit; p++) {
+    if (bytes[p] === 0xff && (bytes[p + 1] & 0xe0) === 0xe0) {
+      const verBits = (bytes[p + 1] >> 3) & 0x03;
+      const layerBits = (bytes[p + 1] >> 1) & 0x03;
+      const brIdx = (bytes[p + 2] >> 4) & 0x0f;
+      const srIdx = (bytes[p + 2] >> 2) & 0x03;
+      if (verBits !== 1 && layerBits !== 0 && brIdx > 0 && brIdx < 15 && srIdx < 3) {
+        meta.sampleRate = srTable[verBits]?.[srIdx];
+        meta.bitrate = verBits === 3 ? brV1L3[brIdx] : brV2L3[brIdx];
+        break;
+      }
+    }
+  }
+
   return meta;
 }
 
@@ -374,7 +416,10 @@ function parseWav(bytes: Uint8Array): ParsedAudioMetadata {
     const chunkEnd = Math.min(bytes.length, pos + chunkSize);
 
     if (chunkId === 'fmt ' && pos + 12 <= chunkEnd) {
+      const sr = readUint32LE(view, pos + 4);
       byteRate = readUint32LE(view, pos + 8);
+      if (sr > 0) meta.sampleRate = sr;
+      if (byteRate > 0) meta.bitrate = Math.round((byteRate * 8) / 1000);
     } else if (chunkId === 'data') {
       dataSize = chunkSize;
     } else if (chunkId.toLowerCase() === 'id3 ') {
