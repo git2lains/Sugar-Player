@@ -40,6 +40,56 @@ fn push_lyric_to_window(win: &WebviewWindow, payload: &serde_json::Value) -> Res
     win.eval(&script).map_err(|e| e.to_string())
 }
 
+fn strip_lyric_window_frame(win: &WebviewWindow) {
+    let _ = win.set_decorations(false);
+    let _ = win.set_shadow(false);
+
+    #[cfg(target_os = "windows")]
+    if let Ok(raw_hwnd) = win.hwnd() {
+        use windows_sys::Win32::Foundation::HWND;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE,
+            SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_BORDER,
+            WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_STATICEDGE,
+            WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
+            WS_THICKFRAME,
+        };
+        let hwnd = raw_hwnd.0 as HWND;
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            let strip_style = (WS_CAPTION
+                | WS_THICKFRAME
+                | WS_MINIMIZEBOX
+                | WS_MAXIMIZEBOX
+                | WS_SYSMENU
+                | WS_BORDER
+                | WS_DLGFRAME) as isize;
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style & !strip_style);
+
+            let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let strip_ex = (WS_EX_DLGMODALFRAME
+                | WS_EX_WINDOWEDGE
+                | WS_EX_CLIENTEDGE
+                | WS_EX_STATICEDGE) as isize;
+            SetWindowLongPtrW(
+                hwnd,
+                GWL_EXSTYLE,
+                (ex_style & !strip_ex) | (WS_EX_TOOLWINDOW as isize),
+            );
+
+            SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+}
+
 fn ensure_lyric_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(existing) = app.get_webview_window("lyric") {
         return Ok(existing);
@@ -58,6 +108,8 @@ fn ensure_lyric_window(app: &AppHandle) -> Result<WebviewWindow, String> {
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
+
+    strip_lyric_window_frame(&win);
 
     if let Some(state) = app.try_state::<DesktopLyricState>() {
         if let Ok(guard) = state.0.lock() {
@@ -85,7 +137,9 @@ async fn set_desktop_lyric_visible(
 ) -> Result<(), String> {
     if visible {
         let win = ensure_lyric_window(&app)?;
+        strip_lyric_window_frame(&win);
         win.show().map_err(|e| e.to_string())?;
+        strip_lyric_window_frame(&win);
         let _ = win.set_always_on_top(true);
         let cached = state.0.lock().ok().and_then(|g| g.clone());
         if let Some(payload) = cached {
