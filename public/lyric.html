@@ -11,7 +11,7 @@
         padding: 0;
         background: transparent;
         overflow: hidden;
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Microsoft YaHei', sans-serif;
       }
       #box {
         width: 100vw;
@@ -26,6 +26,7 @@
         padding: 8px 18px;
         box-sizing: border-box;
         cursor: move;
+        background: rgba(15, 23, 42, 0.35);
       }
       #main {
         font-weight: 700;
@@ -79,6 +80,19 @@
           box.style.opacity = '1';
         }
       };
+
+      document.addEventListener('DOMContentLoaded', () => {
+        const tauriInvoke = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+        if (typeof tauriInvoke === 'function') {
+          tauriInvoke('get_desktop_lyric_state')
+            .then((payload) => {
+              if (payload && window.__updateLyric) {
+                window.__updateLyric(payload);
+              }
+            })
+            .catch(() => {});
+        }
+      });
     </script>
   </body>
 </html>

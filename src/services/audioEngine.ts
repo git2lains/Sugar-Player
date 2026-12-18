@@ -26,6 +26,7 @@ class SugarAudioEngine {
   private currentCoverUrl = '';
   private currentCoverBase64 = '';
   private currentLyricText = '';
+  private currentLyricTranslation: string | undefined;
   private lastNativeStateSyncMs = 0;
   private loadSeq = 0;
 
@@ -236,6 +237,7 @@ class SugarAudioEngine {
     config: DesktopLyricConfig
   ): Promise<void> {
     this.currentLyricText = lyric;
+    this.currentLyricTranslation = translation;
     // Sync to Tauri desktop lyric floating window
     updateDesktopLyric({
       lyric,
@@ -260,6 +262,11 @@ class SugarAudioEngine {
     } catch {
       // Ignore on web
     }
+  }
+
+  public async refreshSystemLyricConfig(config: DesktopLyricConfig): Promise<void> {
+    const fallbackText = this.currentLyricText || this.currentTrack?.title || '';
+    await this.updateSystemLyric(fallbackText, this.currentLyricTranslation, config);
   }
 
   private setupWebMediaSession(): void {

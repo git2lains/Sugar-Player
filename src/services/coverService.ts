@@ -100,6 +100,44 @@ export async function saveCustomCover(trackId: string, file: Blob): Promise<void
   await idbSet('custom_covers', trackId, file);
 }
 
+/**
+ * Resolve cover thumbnail strictly from local caches (IndexedDB or nativeCoverUri)
+ * without triggering network requests during list scrolling.
+ */
+export async function resolveCachedCoverThumbnail(
+  track: Track
+): Promise<{ url: string; revoke: boolean } | null> {
+  const customBlob = await idbGet<Blob>('custom_covers', track.id).catch(() => undefined);
+  if (customBlob) {
+    return { url: URL.createObjectURL(customBlob), revoke: true };
+  }
+
+  if (track.localCoverKey) {
+    const localBlob = await idbGet<Blob>('local_covers', track.localCoverKey).catch(() => undefined);
+    if (localBlob) {
+      return { url: URL.createObjectURL(localBlob), revoke: true };
+    }
+  }
+
+  if (track.hasEmbeddedCover) {
+    const metaBlob = await idbGet<Blob>('embedded_covers', track.id).catch(() => undefined);
+    if (metaBlob) {
+      return { url: URL.createObjectURL(metaBlob), revoke: true };
+    }
+  }
+
+  const cachedOnline = await idbGet<Blob>('online_covers_cache', track.id).catch(() => undefined);
+  if (cachedOnline) {
+    return { url: URL.createObjectURL(cachedOnline), revoke: true };
+  }
+
+  if (track.nativeCoverUri) {
+    return { url: track.nativeCoverUri, revoke: false };
+  }
+
+  return null;
+}
+
 async function fetchOnlineCoverBlob(
   title: string,
   artist: string,

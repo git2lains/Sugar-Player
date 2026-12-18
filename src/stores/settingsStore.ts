@@ -132,7 +132,7 @@ export const useSettingsStore = defineStore('settings', {
       if (patch.locked !== undefined) {
         setDesktopLyricLocked(patch.locked);
       }
-      void audioEngine.updateSystemLyric('', undefined, this.desktopLyric);
+      void audioEngine.refreshSystemLyricConfig(this.desktopLyric);
       void this.persist();
     },
     resetDesktopLyricPosition(): void {

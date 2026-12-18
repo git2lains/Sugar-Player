@@ -161,9 +161,50 @@ function parseFlac(bytes: Uint8Array): ParsedAudioMetadata {
   return meta;
 }
 
-function parseOggOpusOrVorbis(bytes: Uint8Array): { meta: ParsedAudioMetadata; headerComplete: boolean } {
+function parseLastOggGranulePosition(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let lastValidGranule = 0;
+
+  for (let i = 0; i + 27 <= bytes.length; i++) {
+    if (
+      bytes[i] === 0x4f &&
+      bytes[i + 1] === 0x67 &&
+      bytes[i + 2] === 0x67 &&
+      bytes[i + 3] === 0x53
+    ) {
+      const pageSegments = bytes[i + 26];
+      if (i + 27 + pageSegments > bytes.length) continue;
+      let payloadLen = 0;
+      for (let s = 0; s < pageSegments; s++) {
+        payloadLen += bytes[i + 27 + s];
+      }
+      const pageTotal = 27 + pageSegments + payloadLen;
+      if (i + pageTotal > bytes.length) continue;
+
+      const granuleLow = view.getUint32(i + 6, true);
+      const granuleHigh = view.getUint32(i + 10, true);
+      if (!(granuleLow === 0xffffffff && granuleHigh === 0xffffffff)) {
+        const granule = granuleHigh * 0x1_0000_0000 + granuleLow;
+        if (granule > lastValidGranule) {
+          lastValidGranule = granule;
+        }
+      }
+      i += pageTotal - 1;
+    }
+  }
+  return lastValidGranule;
+}
+
+function parseOggOpusOrVorbis(bytes: Uint8Array): {
+  meta: ParsedAudioMetadata;
+  headerComplete: boolean;
+  isOpus: boolean;
+  preSkip: number;
+} {
   const meta: ParsedAudioMetadata = {};
   let pos = 0;
+  let isOpus = false;
+  let preSkip = 0;
   const packetBuffers: Uint8Array[] = [];
   let currentPacket: Uint8Array[] = [];
   let reachedTruncatedPage = false;
@@ -212,7 +253,9 @@ function parseOggOpusOrVorbis(bytes: Uint8Array): { meta: ParsedAudioMetadata; h
   for (const pkt of packetBuffers) {
     const magic8 = new TextDecoder('ascii').decode(pkt.subarray(0, 8));
     if (magic8 === 'OpusHead' && pkt.length >= 16) {
+      isOpus = true;
       const view = new DataView(pkt.buffer, pkt.byteOffset, pkt.byteLength);
+      preSkip = view.getUint16(10, true);
       const origSampleRate = view.getUint32(12, true);
       meta.sampleRate = origSampleRate > 0 ? origSampleRate : 48000;
     } else if (magic8 === 'OpusTags') {
@@ -237,10 +280,10 @@ function parseOggOpusOrVorbis(bytes: Uint8Array): { meta: ParsedAudioMetadata; h
   }
 
   const headerComplete = packetBuffers.length >= 2 || (!reachedTruncatedPage && bytes.length > 0 && pos >= bytes.length);
-  return { meta, headerComplete };
+  return { meta, headerComplete, isOpus, preSkip };
 }
 
-function parseId3v2(bytes: Uint8Array, startOffset = 0): ParsedAudioMetadata {
+function parseId3v2(bytes: Uint8Array, startOffset = 0, totalFileSize?: number): ParsedAudioMetadata {
   const meta: ParsedAudioMetadata = {};
   if (
     startOffset + 10 > bytes.length ||
@@ -332,8 +375,31 @@ function parseId3v2(bytes: Uint8Array, startOffset = 0): ParsedAudioMetadata {
       const brIdx = (bytes[p + 2] >> 4) & 0x0f;
       const srIdx = (bytes[p + 2] >> 2) & 0x03;
       if (verBits !== 1 && layerBits !== 0 && brIdx > 0 && brIdx < 15 && srIdx < 3) {
-        meta.sampleRate = srTable[verBits]?.[srIdx];
-        meta.bitrate = verBits === 3 ? brV1L3[brIdx] : brV2L3[brIdx];
+        const sr = srTable[verBits]?.[srIdx];
+        const br = verBits === 3 ? brV1L3[brIdx] : brV2L3[brIdx];
+        meta.sampleRate = sr;
+        meta.bitrate = br;
+        // Check Xing/Info VBR header within the first frame for exact duration
+        if (sr && sr > 0) {
+          const xingSearchEnd = Math.min(bytes.length - 12, p + 48);
+          for (let xp = p + 4; xp <= xingSearchEnd; xp++) {
+            const tag = new TextDecoder('ascii').decode(bytes.subarray(xp, xp + 4));
+            if (tag === 'Xing' || tag === 'Info') {
+              const xFlags = readUint32BE(view, xp + 4);
+              if ((xFlags & 0x1) !== 0) {
+                const frames = readUint32BE(view, xp + 8);
+                const samplesPerFrame = verBits === 3 ? 1152 : 576;
+                if (frames > 0) {
+                  meta.durationHint = (frames * samplesPerFrame) / sr;
+                }
+              }
+              break;
+            }
+          }
+          if (!meta.durationHint && totalFileSize && totalFileSize > end && br > 0) {
+            meta.durationHint = ((totalFileSize - end) * 8) / (br * 1000);
+          }
+        }
         break;
       }
     }
@@ -364,6 +430,17 @@ function parseMp4Ilst(bytes: Uint8Array): ParsedAudioMetadata {
 
       if (type === 'moov' || type === 'udta' || type === 'ilst') {
         walk(payloadStart, boxEnd);
+      } else if (type === 'mvhd' && !meta.durationHint && payloadStart + 20 <= boxEnd) {
+        const ver = bytes[payloadStart];
+        if (ver === 0 && payloadStart + 20 <= boxEnd) {
+          const timescale = readUint32BE(view, payloadStart + 12);
+          const dur = readUint32BE(view, payloadStart + 16);
+          if (timescale > 0 && dur > 0) meta.durationHint = dur / timescale;
+        } else if (ver === 1 && payloadStart + 28 <= boxEnd) {
+          const timescale = readUint32BE(view, payloadStart + 20);
+          const dur = Number(view.getBigUint64(payloadStart + 24, false));
+          if (timescale > 0 && dur > 0) meta.durationHint = dur / timescale;
+        }
       } else if (type === 'meta') {
         walk(payloadStart + 4, boxEnd);
       } else if (type === '\xa9nam' || type === '\xa9ART' || type === '\xa9alb' || type === '\xa9lyr' || type === 'covr') {
@@ -468,10 +545,27 @@ export function isSupportedAudioFile(fileName: string): boolean {
   return ['flac', 'wav', 'm4a', 'mp3', 'opus', 'ogg'].includes(ext);
 }
 
-export function parseAudioMetadataFromBytes(bytes: Uint8Array, format: AudioFormat): ParsedAudioMetadata {
+export function parseAudioMetadataFromBytes(
+  bytes: Uint8Array,
+  format: AudioFormat,
+  totalFileSize?: number
+): ParsedAudioMetadata {
   if (format === 'flac') return parseFlac(bytes);
-  if (format === 'opus' || format === 'ogg') return parseOggOpusOrVorbis(bytes).meta;
-  if (format === 'mp3') return parseId3v2(bytes, 0);
+  if (format === 'opus' || format === 'ogg') {
+    const { meta, isOpus, preSkip } = parseOggOpusOrVorbis(bytes);
+    if (!meta.durationHint) {
+      const lastGranule = parseLastOggGranulePosition(bytes);
+      if (lastGranule > 0) {
+        if (isOpus) {
+          meta.durationHint = Math.max(0, lastGranule - preSkip) / 48000;
+        } else if (meta.sampleRate && meta.sampleRate > 0) {
+          meta.durationHint = lastGranule / meta.sampleRate;
+        }
+      }
+    }
+    return meta;
+  }
+  if (format === 'mp3') return parseId3v2(bytes, 0, totalFileSize);
   if (format === 'm4a') return parseMp4Ilst(bytes);
   if (format === 'wav') return parseWav(bytes);
   return {};
@@ -506,20 +600,41 @@ export async function extractAudioMetadata(
         return idx === 0 || clamped > Math.min(file.size, arr[idx - 1]);
       });
 
+      let resultMeta: ParsedAudioMetadata = {};
+      let isOpusStream = format === 'opus';
+      let preSkip = 0;
+
       for (const cap of tiers) {
         const sliceLen = Math.min(file.size, cap);
         const bytes = await readSliceAsUint8Array(file, 0, sliceLen);
-        const { meta, headerComplete } = parseOggOpusOrVorbis(bytes);
-        if (headerComplete || sliceLen >= file.size || cap >= maxBytes) {
-          return meta;
+        const parsed = parseOggOpusOrVorbis(bytes);
+        resultMeta = parsed.meta;
+        isOpusStream = parsed.isOpus || format === 'opus';
+        preSkip = parsed.preSkip;
+        if (parsed.headerComplete || sliceLen >= file.size || cap >= maxBytes) {
+          break;
         }
       }
+
+      if (!resultMeta.durationHint && file.size > 0) {
+        const tailStart = Math.max(0, file.size - 64 * 1024);
+        const tailBytes = await readSliceAsUint8Array(file, tailStart, file.size);
+        const lastGranule = parseLastOggGranulePosition(tailBytes);
+        if (lastGranule > 0) {
+          if (isOpusStream) {
+            resultMeta.durationHint = Math.max(0, lastGranule - preSkip) / 48000;
+          } else if (resultMeta.sampleRate && resultMeta.sampleRate > 0) {
+            resultMeta.durationHint = lastGranule / resultMeta.sampleRate;
+          }
+        }
+      }
+      return resultMeta;
     }
 
     const sliceLen = Math.min(file.size, Math.min(maxBytes, 4 * 1024 * 1024));
     const bytes = await readSliceAsUint8Array(file, 0, sliceLen);
-    const parsed = parseAudioMetadataFromBytes(bytes, format);
-    if (format === 'm4a' && !parsed.title && !parsed.coverBlob && file.size > sliceLen) {
+    const parsed = parseAudioMetadataFromBytes(bytes, format, file.size);
+    if (format === 'm4a' && (!parsed.title || !parsed.coverBlob || !parsed.durationHint) && file.size > sliceLen) {
       const tailStart = Math.max(0, file.size - sliceLen);
       const tailBytes = await readSliceAsUint8Array(file, tailStart, file.size);
       const tailParsed = parseMp4Ilst(tailBytes);
@@ -528,7 +643,10 @@ export async function extractAudioMetadata(
         artist: parsed.artist || tailParsed.artist,
         album: parsed.album || tailParsed.album,
         lyrics: parsed.lyrics || tailParsed.lyrics,
-        coverBlob: parsed.coverBlob || tailParsed.coverBlob
+        coverBlob: parsed.coverBlob || tailParsed.coverBlob,
+        durationHint: parsed.durationHint || tailParsed.durationHint,
+        sampleRate: parsed.sampleRate || tailParsed.sampleRate,
+        bitrate: parsed.bitrate || tailParsed.bitrate
       };
     }
     return parsed;

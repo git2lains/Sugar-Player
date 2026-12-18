@@ -137,7 +137,17 @@ export const usePlayerStore = defineStore('player', {
       audioEngine.init({
         onTimeUpdate: (time, dur) => {
           this.currentTime = time;
-          if (dur > 0) this.duration = dur;
+          if (dur > 0 && Number.isFinite(dur)) {
+            this.duration = dur;
+            const cur = this.currentTrack;
+            if (cur && (!cur.duration || Math.abs(cur.duration - dur) > 1)) {
+              cur.duration = dur;
+              if (!cur.bitrate && cur.size > 0) {
+                cur.bitrate = Math.round((cur.size * 8) / (dur * 1000));
+              }
+              void saveTracksToCache(this.tracks);
+            }
+          }
           this.syncSystemLyric();
         },
         onEnded: () => {
@@ -241,6 +251,14 @@ export const usePlayerStore = defineStore('player', {
       return false;
     },
 
+    patchTrackMetadata(trackId: string, updated: Track): void {
+      const idx = this.tracks.findIndex((t) => t.id === trackId);
+      if (idx >= 0) {
+        this.tracks[idx] = updated;
+        void saveTracksToCache(this.tracks);
+      }
+    },
+
     async removeTrackFromLibrary(trackId: string): Promise<void> {
       if (this.currentTrackId === trackId) {
         audioEngine.pause();
@@ -306,16 +324,13 @@ export const usePlayerStore = defineStore('player', {
 
       if (
         hydrated.title !== track.title ||
+        hydrated.duration !== track.duration ||
         hydrated.embeddedLyrics !== track.embeddedLyrics ||
         hydrated.hasEmbeddedCover !== track.hasEmbeddedCover ||
         hydrated.sampleRate !== track.sampleRate ||
         hydrated.bitrate !== track.bitrate
       ) {
-        const idx = this.tracks.findIndex((t) => t.id === track.id);
-        if (idx >= 0) {
-          this.tracks[idx] = hydrated;
-          void saveTracksToCache(this.tracks);
-        }
+        this.patchTrackMetadata(track.id, hydrated);
       }
 
       const [coverRes, lyricRes] = await Promise.all([

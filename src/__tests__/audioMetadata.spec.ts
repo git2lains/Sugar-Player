@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { detectAudioFormat, parseAudioMetadataFromBytes } from '@/utils/audioMetadata';
+import { resolveCachedCoverThumbnail } from '@/services/coverService';
+import { idbSet } from '@/services/storage';
+import type { Track } from '@/types/music';
 
 describe('audioMetadata', () => {
   it('detects all required audio formats including opus', () => {
@@ -72,5 +75,83 @@ describe('audioMetadata', () => {
     const meta = parseAudioMetadataFromBytes(bytes, 'mp3');
     expect(meta.title).toBe('MP3 Track');
     expect(meta.artist).toBe('MP3 Singer');
+  });
+
+  it('extracts Opus duration from OpusHead preSkip and final Ogg granule position', () => {
+    const opusHead = new Uint8Array(19);
+    opusHead.set(new TextEncoder().encode('OpusHead'), 0);
+    opusHead[8] = 1; // version
+    opusHead[9] = 2; // channels
+    const headView = new DataView(opusHead.buffer);
+    headView.setUint16(10, 312, true); // pre-skip
+    headView.setUint32(12, 48000, true); // input sample rate
+
+    const makeOggPage = (payload: Uint8Array, granule: number): Uint8Array => {
+      const page = new Uint8Array(27 + 1 + payload.length);
+      page.set(new TextEncoder().encode('OggS'), 0);
+      const v = new DataView(page.buffer);
+      v.setUint32(6, granule >>> 0, true);
+      v.setUint32(10, Math.floor(granule / 0x1_0000_0000), true);
+      page[26] = 1;
+      page[27] = payload.length;
+      page.set(payload, 28);
+      return page;
+    };
+
+    const page1 = makeOggPage(opusHead, 0);
+    const opusTags = new Uint8Array(16);
+    opusTags.set(new TextEncoder().encode('OpusTags'), 0);
+    const page2 = makeOggPage(opusTags, 0);
+    const audioPayload = new Uint8Array(16);
+    // 10 seconds at 48kHz + 312 pre-skip = 480312
+    const page3 = makeOggPage(audioPayload, 480312);
+
+    const bytes = new Uint8Array(page1.length + page2.length + page3.length);
+    bytes.set(page1, 0);
+    bytes.set(page2, page1.length);
+    bytes.set(page3, page1.length + page2.length);
+
+    const meta = parseAudioMetadataFromBytes(bytes, 'opus');
+    expect(meta.sampleRate).toBe(48000);
+    expect(meta.durationHint).toBeCloseTo(10, 2);
+  });
+
+  it('extracts M4A duration from moov -> mvhd box', () => {
+    // moov (8 + mvhd(32)) = 40 bytes
+    const bytes = new Uint8Array(40);
+    const v = new DataView(bytes.buffer);
+    v.setUint32(0, 40, false);
+    bytes.set(new TextEncoder().encode('moov'), 4);
+    v.setUint32(8, 32, false);
+    bytes.set(new TextEncoder().encode('mvhd'), 12);
+    bytes[16] = 0; // version 0
+    v.setUint32(16 + 12, 1000, false); // timescale = 1000
+    v.setUint32(16 + 16, 125000, false); // duration = 125s
+
+    const meta = parseAudioMetadataFromBytes(bytes, 'm4a');
+    expect(meta.durationHint).toBeCloseTo(125, 2);
+  });
+
+  it('resolves cached cover thumbnails from IndexedDB without network calls', async () => {
+    const track: Track = {
+      id: 'trk_cover_test',
+      fileName: 'a.opus',
+      relativePath: 'a.opus',
+      title: 'Test',
+      artist: 'Artist',
+      artists: ['Artist'],
+      album: 'Album',
+      duration: 120,
+      format: 'opus',
+      size: 1000,
+      lastModified: 1,
+      folderName: 'Test',
+      hasEmbeddedCover: true
+    };
+    await idbSet('embedded_covers', track.id, new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }));
+    const res = await resolveCachedCoverThumbnail(track);
+    expect(res).not.toBeNull();
+    expect(res?.url).toBeTruthy();
+    expect(res?.revoke).toBe(true);
   });
 });

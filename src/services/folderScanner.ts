@@ -284,7 +284,14 @@ export async function hydrateTrackMetadataOnDemand(track: Track): Promise<Track>
         updated.hasEmbeddedCover = true;
       }
       if (meta.sampleRate && !updated.sampleRate) updated.sampleRate = meta.sampleRate;
-      if (meta.bitrate && !updated.bitrate) updated.bitrate = meta.bitrate;
+      if (meta.durationHint && meta.durationHint > 0 && !updated.duration) {
+        updated.duration = meta.durationHint;
+      }
+      if (meta.bitrate && !updated.bitrate) {
+        updated.bitrate = meta.bitrate;
+      } else if (!updated.bitrate && updated.duration > 0 && updated.size > 0) {
+        updated.bitrate = Math.round((updated.size * 8) / (updated.duration * 1000));
+      }
       return updated;
     }
 

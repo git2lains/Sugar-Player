@@ -60,6 +60,7 @@
       <div
         v-for="track in player.filteredTracks"
         :key="track.id"
+        :ref="(el) => observeRowEl(el as HTMLElement | null, track.id)"
         class="track-row"
         :class="{ 'track-row--active': player.currentTrackId === track.id }"
         @click="player.playTrack(track, player.filteredTracks)"
@@ -67,8 +68,8 @@
         <!-- Salt-style Rounded Album Thumbnail -->
         <div class="track-thumb">
           <img
-            v-if="track.nativeCoverUri && !failedCovers[track.id]"
-            :src="track.nativeCoverUri"
+            v-if="thumbUrls[track.id] && !failedCovers[track.id]"
+            :src="thumbUrls[track.id]"
             loading="lazy"
             alt=""
             @error="failedCovers[track.id] = true"
@@ -202,10 +203,13 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from '@/i18n';
 import { usePlayerStore } from '@/stores/playerStore';
 import type { Track } from '@/types/music';
+import { resolveCachedCoverThumbnail } from '@/services/coverService';
+import { hydrateTrackMetadataOnDemand } from '@/services/folderScanner';
+import { getSessionAudioFile } from '@/services/storage';
 import SugarIcon from '@/components/SugarIcon.vue';
 
 const { t } = useI18n();
@@ -213,6 +217,137 @@ const player = usePlayerStore();
 
 const formatOptions = ['all', 'flac', 'opus', 'wav', 'm4a', 'mp3'];
 const failedCovers = reactive<Record<string, boolean>>({});
+const thumbUrls = reactive<Record<string, string>>({});
+const revocableThumbs = new Map<string, string>();
+const loadingThumbIds = new Set<string>();
+const probedSessionIds = new Set<string>();
+const rowElToTrackId = new WeakMap<Element, string>();
+let rowObserver: IntersectionObserver | null = null;
+let hydrateQueue: string[] = [];
+let activeHydrates = 0;
+
+function setThumbUrl(trackId: string, url: string, revoke: boolean): void {
+  const prev = revocableThumbs.get(trackId);
+  if (prev && prev !== url) {
+    URL.revokeObjectURL(prev);
+    revocableThumbs.delete(trackId);
+  }
+  if (revoke) {
+    revocableThumbs.set(trackId, url);
+  }
+  failedCovers[trackId] = false;
+  thumbUrls[trackId] = url;
+}
+
+async function ensureTrackThumb(track: Track, forceRefresh = false): Promise<void> {
+  if (!forceRefresh && (thumbUrls[track.id] || loadingThumbIds.has(track.id))) return;
+  loadingThumbIds.add(track.id);
+  try {
+    const cached = await resolveCachedCoverThumbnail(track);
+    if (cached) {
+      setThumbUrl(track.id, cached.url, cached.revoke);
+      return;
+    }
+    const sessionFile = getSessionAudioFile(track.id);
+    if (
+      sessionFile &&
+      !probedSessionIds.has(track.id) &&
+      (!track.duration || !track.hasEmbeddedCover)
+    ) {
+      enqueueHydrate(track.id);
+    }
+  } finally {
+    loadingThumbIds.delete(track.id);
+  }
+}
+
+function enqueueHydrate(trackId: string): void {
+  if (probedSessionIds.has(trackId) || hydrateQueue.includes(trackId)) return;
+  hydrateQueue.push(trackId);
+  drainHydrateQueue();
+}
+
+function drainHydrateQueue(): void {
+  while (activeHydrates < 2 && hydrateQueue.length > 0) {
+    const nextId = hydrateQueue.shift()!;
+    const track = player.trackMap.get(nextId);
+    if (!track || probedSessionIds.has(nextId)) continue;
+    probedSessionIds.add(nextId);
+    activeHydrates++;
+    void (async () => {
+      try {
+        const hydrated = await hydrateTrackMetadataOnDemand(track);
+        if (
+          hydrated.duration !== track.duration ||
+          hydrated.hasEmbeddedCover !== track.hasEmbeddedCover ||
+          hydrated.title !== track.title ||
+          hydrated.bitrate !== track.bitrate ||
+          hydrated.sampleRate !== track.sampleRate
+        ) {
+          player.patchTrackMetadata(track.id, hydrated);
+        }
+        if (hydrated.hasEmbeddedCover) {
+          const cached = await resolveCachedCoverThumbnail(hydrated);
+          if (cached) setThumbUrl(hydrated.id, cached.url, cached.revoke);
+        }
+      } finally {
+        activeHydrates--;
+        drainHydrateQueue();
+      }
+    })();
+  }
+}
+
+function observeRowEl(el: HTMLElement | null, trackId: string): void {
+  if (!el) return;
+  rowElToTrackId.set(el, trackId);
+  if (rowObserver) {
+    rowObserver.observe(el);
+  } else {
+    const tr = player.trackMap.get(trackId);
+    if (tr) void ensureTrackThumb(tr);
+  }
+}
+
+onMounted(() => {
+  if (typeof IntersectionObserver !== 'undefined') {
+    rowObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const id = rowElToTrackId.get(entry.target);
+          rowObserver?.unobserve(entry.target);
+          if (!id) continue;
+          const tr = player.trackMap.get(id);
+          if (tr) void ensureTrackThumb(tr);
+        }
+      },
+      { rootMargin: '320px 0px' }
+    );
+  }
+  for (const tr of player.filteredTracks.slice(0, 24)) {
+    void ensureTrackThumb(tr);
+  }
+});
+
+watch(
+  () => [player.currentTrackId, player.currentCover.url] as const,
+  ([trackId]) => {
+    if (!trackId) return;
+    const tr = player.trackMap.get(trackId);
+    if (tr) void ensureTrackThumb(tr, true);
+  }
+);
+
+onBeforeUnmount(() => {
+  rowObserver?.disconnect();
+  rowObserver = null;
+  hydrateQueue = [];
+  for (const url of revocableThumbs.values()) {
+    URL.revokeObjectURL(url);
+  }
+  revocableThumbs.clear();
+});
 const menuTrack = ref<Track | null>(null);
 const pickerTrack = ref<Track | null>(null);
 const quickPlaylistName = ref('');
@@ -496,6 +631,8 @@ async function saveLyricDraft() {
   font-size: 12px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+  min-width: 42px;
+  text-align: right;
 }
 
 .track-actions {
