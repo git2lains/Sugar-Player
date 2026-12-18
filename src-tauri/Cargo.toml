@@ -1,0 +1,19 @@
+[package]
+name = "sugar-player"
+version = "1.0.0"
+description = "Cross-platform glassmorphic lossless music player"
+authors = ["Sugar Player"]
+edition = "2021"
+
+[lib]
+name = "sugar_player_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["macos-private-api"] }
+tauri-plugin-global-shortcut = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

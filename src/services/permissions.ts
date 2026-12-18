@@ -1,9 +1,10 @@
 import { Capacitor } from '@capacitor/core';
 import SugarNativeAudio from '@/native/sugarNativeAudio';
+import { isTauriDesktop } from './desktopBridge';
 import { idbGet, idbSet } from './storage';
 
 export interface PermissionStateInfo {
-  platform: 'android' | 'ios' | 'web' | 'electron';
+  platform: 'android' | 'ios' | 'web' | 'desktop';
   granted: boolean;
   canRestoreWebHandle: boolean;
   statusLabel: string;
@@ -14,9 +15,9 @@ interface PermissionAwareDirectoryHandle extends FileSystemDirectoryHandle {
   requestPermission?: (descriptor: { mode: 'read' | 'readwrite' }) => Promise<PermissionState>;
 }
 
-export function detectRuntimePlatform(): 'android' | 'ios' | 'web' | 'electron' {
-  if (typeof window !== 'undefined' && (window as unknown as { sugarElectron?: unknown }).sugarElectron) {
-    return 'electron';
+export function detectRuntimePlatform(): 'android' | 'ios' | 'web' | 'desktop' {
+  if (isTauriDesktop()) {
+    return 'desktop';
   }
   const p = Capacitor.getPlatform();
   if (p === 'android') return 'android';

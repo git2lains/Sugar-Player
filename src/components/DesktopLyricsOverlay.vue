@@ -40,6 +40,7 @@ import { useI18n } from '@/i18n';
 import { usePlayerStore } from '@/stores/playerStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import SugarIcon from '@/components/SugarIcon.vue';
+import { isTauriDesktop } from '@/services/desktopBridge';
 
 const { t } = useI18n();
 const player = usePlayerStore();
@@ -47,11 +48,11 @@ const settings = useSettingsStore();
 
 const cfg = computed(() => settings.desktopLyric);
 
-// Native Android uses system WindowManager overlay; Electron uses its dedicated transparent window
+// Native Android uses system WindowManager overlay; Tauri uses its dedicated transparent window
 const shouldRenderWebOverlay = computed(() => {
   if (!cfg.value.enabled) return false;
   if (Capacitor.getPlatform() === 'android') return false;
-  if (typeof window !== 'undefined' && (window as unknown as { sugarElectron?: unknown }).sugarElectron) {
+  if (isTauriDesktop()) {
     return false;
   }
   return true;

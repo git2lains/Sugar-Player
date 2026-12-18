@@ -11,6 +11,7 @@ import { setAppLanguage } from '@/i18n';
 import { loadSettingsFromCache, saveSettingsToCache } from '@/services/storage';
 import { isFfmpegCoreCached } from '@/services/ffmpegOpusService';
 import { audioEngine } from '@/services/audioEngine';
+import { setDesktopLyricLocked, setDesktopLyricVisible } from '@/services/desktopBridge';
 
 const DEFAULT_DESKTOP_LYRIC: DesktopLyricConfig = {
   enabled: false,
@@ -63,6 +64,10 @@ export const useSettingsStore = defineStore('settings', {
       this.ffmpegCached = await isFfmpegCoreCached().catch(() => false);
       this.applyTheme();
       setAppLanguage(this.language);
+      if (this.desktopLyric.enabled) {
+        setDesktopLyricVisible(true);
+        setDesktopLyricLocked(this.desktopLyric.locked);
+      }
     },
     applyTheme(): void {
       if (typeof document === 'undefined') return;
@@ -121,17 +126,11 @@ export const useSettingsStore = defineStore('settings', {
     },
     updateDesktopLyric(patch: Partial<DesktopLyricConfig>): void {
       this.desktopLyric = { ...this.desktopLyric, ...patch };
-      const electronBridge = (window as unknown as {
-        sugarElectron?: {
-          setDesktopLyricVisible?: (visible: boolean) => void;
-          setDesktopLyricLocked?: (locked: boolean) => void;
-        };
-      }).sugarElectron;
       if (patch.enabled !== undefined) {
-        electronBridge?.setDesktopLyricVisible?.(patch.enabled);
+        setDesktopLyricVisible(patch.enabled);
       }
       if (patch.locked !== undefined) {
-        electronBridge?.setDesktopLyricLocked?.(patch.locked);
+        setDesktopLyricLocked(patch.locked);
       }
       void audioEngine.updateSystemLyric('', undefined, this.desktopLyric);
       void this.persist();

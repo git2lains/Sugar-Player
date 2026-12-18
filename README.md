@@ -10,7 +10,7 @@
 
 <p align="center">
   Windows · macOS · Linux · Android · iOS · Cloudflare Pages<br/>
-  Vue 3 + TypeScript + Vite + Pinia + Capacitor + Electron
+  Vue 3 + TypeScript + Vite + Pinia + Capacitor + Tauri v2
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@
 1. **全平台与 Cloudflare Pages 直接部署**
    - Web 端开箱即可直接部署至 **Cloudflare Pages**（内置 `wrangler.toml`、`public/_redirects`、`functions/api/netease.ts` 边缘代理），用户通过选择本地文件夹（`showDirectoryPicker` / `webkitdirectory` 降级）添加音乐来源。
    - 移动端（Android / iOS）通过 **Capacitor 6** 与原生插件 `SugarNativeAudio` 实现媒体库扫描、权限申请适配、前台后台保活、锁屏封面显示及耳机线控。
-   - 桌面端（Windows / macOS / Linux）通过 **Electron** 共享同一套前端构建产物，支持全局媒体快捷键与独立透明置顶桌面歌词窗口。
+   - 桌面端（Windows / macOS / Linux）通过 **Tauri v2** 共享同一套前端构建产物，体积轻量，支持全局媒体快捷键与独立透明置顶桌面歌词窗口。
 2. **全格式音频支持（重点优化 Opus）**
    - 原生支持 `FLAC`、`WAV`、`M4A`、`MP3`、`OPUS`（及 `OGG`）。
    - 内置零 Node 依赖的纯浏览器二进制标签解析器，支持从上述格式直接提取内嵌标题、歌手、专辑、内嵌歌词与封面图像。
@@ -80,10 +80,9 @@ npx cap open android   # 使用 Android Studio 编译 APK/AAB
 npx cap open ios       # 在 macOS 下使用 Xcode 编译 IPA
 ```
 
-#### 构建桌面端 (Windows / macOS / Linux)
+#### 构建桌面端 (Windows / macOS / Linux, Tauri v2)
 ```bash
-npm install -D electron electron-builder
-npm run electron:build
+npm run tauri:build
 ```
 
 ---
@@ -95,7 +94,7 @@ npm run electron:build
 1. **Cross-Platform & Cloudflare Pages Ready**
    - Deploy directly to **Cloudflare Pages** (`dist/` static bundle + `functions/api/netease.ts` edge proxy + `public/_redirects`). Users add music by selecting local folders (`showDirectoryPicker` / `webkitdirectory`).
    - Mobile (**Android / iOS**) powered by **Capacitor 6** and custom native plugin `SugarNativeAudio` (`SugarAudioService.java` Foreground Service + `MediaSession`, `SugarNativeAudioPlugin.swift` `AVAudioSession` + `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`) for runtime storage permissions, background playback, lock-screen artwork, and headset controls.
-   - Desktop (**Windows / macOS / Linux**) powered by **Electron** with global media keys and an always-on-top transparent desktop lyrics window.
+   - Desktop (**Windows / macOS / Linux**) powered by **Tauri v2** with lightweight native packaging, global media keys, and an always-on-top transparent desktop lyrics window.
 2. **Lossless & Lossy Formats (First-Class Opus Support)**
    - Supports `FLAC`, `WAV`, `M4A`, `MP3`, and `OPUS` (`OGG`), with browser-native binary metadata/cover/lyric extraction.
    - **iOS Opus FFmpeg Prompt**: Automatically detects `.opus` tracks on iOS devices and prompts to download & cache FFmpeg WASM core locally to decode and drive Opus playback seamlessly.

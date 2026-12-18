@@ -97,7 +97,7 @@ const SugarNativeAudio = registerPlugin<SugarNativeAudioPlugin>('SugarNativeAudi
       // Handled by Web MediaSession API in audioEngine.ts
     },
     async updateNotificationLyric() {
-      // Handled by DesktopLyricsOverlay / Electron IPC on Web & Desktop
+      // Handled by DesktopLyricsOverlay / Tauri IPC on Web & Desktop
     },
     async addListener() {
       return {

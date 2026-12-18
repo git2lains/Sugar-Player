@@ -6,8 +6,7 @@ dist/
 .env
 .env.*
 coverage/
-release/
-electron-dist/
+src-tauri/target/
 android/.gradle/
 android/build/
 android/app/build/

@@ -4,6 +4,7 @@ import { EqualizerAudioEngine } from './equalizerEngine';
 import { getSessionAudioFile } from './storage';
 import { isFfmpegCoreCached, shouldPromptIosOpusFfmpeg, transcodeOpusToWavBlob } from './ffmpegOpusService';
 import SugarNativeAudio from '@/native/sugarNativeAudio';
+import { onDesktopMediaKey, updateDesktopLyric } from './desktopBridge';
 
 export interface AudioEngineCallbacks {
   onTimeUpdate: (currentTime: number, duration: number) => void;
@@ -235,20 +236,12 @@ class SugarAudioEngine {
     config: DesktopLyricConfig
   ): Promise<void> {
     this.currentLyricText = lyric;
-    // Sync to Electron desktop lyric floating window
-    const electronBridge = (window as unknown as {
-      sugarElectron?: {
-        updateDesktopLyric?: (payload: unknown) => void;
-      };
-    }).sugarElectron;
-
-    if (electronBridge?.updateDesktopLyric) {
-      electronBridge.updateDesktopLyric({
-        lyric,
-        translation,
-        config
-      });
-    }
+    // Sync to Tauri desktop lyric floating window
+    updateDesktopLyric({
+      lyric,
+      translation,
+      config
+    });
 
     // Sync to Capacitor Android/iOS native notification bar / desktop overlay
     try {
@@ -317,13 +310,8 @@ class SugarAudioEngine {
       }
     }).catch(() => {});
 
-    // Electron global media key bridge
-    const electronBridge = (window as unknown as {
-      sugarElectron?: {
-        onMediaKey?: (cb: (cmd: string) => void) => void;
-      };
-    }).sugarElectron;
-    electronBridge?.onMediaKey?.((cmd) => {
+    // Tauri global media key bridge
+    onDesktopMediaKey((cmd) => {
       if (cmd === 'toggle') {
         if (this.audio?.paused) void this.play();
         else this.pause();

@@ -1,7 +1,7 @@
 <template>
   <header class="top-bar glass-panel">
     <div class="brand">
-      <img src="/logo.png" alt="Sugar Player" class="brand-logo" />
+      <img :src="logoUrl" alt="Sugar Player" class="brand-logo" />
       <div class="brand-text">
         <span class="brand-name">{{ t.appName }}</span>
         <span class="brand-sub">{{ t.appSubtitle }}</span>
@@ -27,6 +27,7 @@ import SugarIcon from '@/components/SugarIcon.vue';
 
 const { t } = useI18n();
 const player = usePlayerStore();
+const logoUrl = `${import.meta.env.BASE_URL}logo.png`;
 </script>
 
 <style scoped>
