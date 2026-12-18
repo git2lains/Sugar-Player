@@ -192,6 +192,11 @@ const en: TranslationSchema = {
     apiTitle: 'Online Lyrics',
     apiDesc: 'Default /api/netease or custom proxy',
     apiPlaceholder: '/api/netease',
+    desktopTitle: 'Desktop Window & Tray',
+    closeActionLabel: 'When closing window',
+    closeActionAsk: 'Ask every time',
+    closeActionMinimize: 'Minimize to tray',
+    closeActionExit: 'Quit app',
     compatTitle: 'iOS External Engine',
     simulateIosLabel: 'Simulate iOS Detection',
     ffmpegStatus: 'iOS Driver Status',
@@ -203,11 +208,18 @@ const en: TranslationSchema = {
     clearOnlineCache: 'Clear Cache',
     cacheCleared: 'Cleared',
     aboutTitle: 'About',
-    aboutDesc: 'Cross-platform lossless music player built with Vue 3 + TypeScript + Capacitor.',
+    aboutDesc: 'Cross-platform lossless music player built with Vue 3 + TypeScript + Capacitor + Tauri.',
     authorSiteLabel: 'Website',
     licenseLabel: 'License',
     licenseValue: 'GPL-3.0',
     versionLabel: 'Version'
+  },
+  closeModal: {
+    title: 'Close Sugar Player',
+    desc: 'When clicking the close button, would you like to minimize to the system tray or quit and stop playback?',
+    minimizeBtn: 'Minimize to Tray',
+    exitBtn: 'Quit & Stop Music',
+    rememberLabel: 'Remember my choice (changeable in Settings)'
   },
   common: {
     save: 'Save',

@@ -190,6 +190,11 @@ const zh = {
     apiTitle: '在线歌词',
     apiDesc: '默认 /api/netease，支持自定义接口',
     apiPlaceholder: '/api/netease',
+    desktopTitle: '桌面窗口与托盘',
+    closeActionLabel: '点击关闭按钮时',
+    closeActionAsk: '每次询问',
+    closeActionMinimize: '最小化到托盘',
+    closeActionExit: '退出程序',
     compatTitle: 'iOS 外置引擎',
     simulateIosLabel: '模拟 iOS 检测',
     ffmpegStatus: 'iOS 驱动状态',
@@ -201,11 +206,18 @@ const zh = {
     clearOnlineCache: '清理缓存',
     cacheCleared: '已清理',
     aboutTitle: '关于',
-    aboutDesc: 'Vue 3 + TypeScript + Capacitor 跨端无损音乐播放器。',
+    aboutDesc: 'Vue 3 + TypeScript + Capacitor + Tauri 跨端无损音乐播放器。',
     authorSiteLabel: '作者网站',
     licenseLabel: '开源协议',
     licenseValue: 'GPL-3.0',
     versionLabel: '版本'
+  },
+  closeModal: {
+    title: '关闭 Sugar Player',
+    desc: '点击窗口关闭按钮时，希望最小化到系统托盘继续播放，还是退出程序并停止播放？',
+    minimizeBtn: '最小化到托盘',
+    exitBtn: '退出并停止播放',
+    rememberLabel: '记住我的选择（可在设置中修改）'
   },
   common: {
     save: '保存',

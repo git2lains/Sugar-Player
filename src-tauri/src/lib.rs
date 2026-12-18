@@ -1,5 +1,7 @@
 use std::sync::Mutex;
 use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent,
 };
@@ -7,6 +9,30 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutSt
 
 #[derive(Default)]
 struct DesktopLyricState(Mutex<Option<serde_json::Value>>);
+
+struct DesktopCloseState(Mutex<String>);
+
+impl Default for DesktopCloseState {
+    fn default() -> Self {
+        Self(Mutex::new("ask".to_string()))
+    }
+}
+
+fn show_main_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+fn quit_desktop_app(app: &AppHandle) {
+    let _ = app.emit_to("main", "app-quitting", ());
+    if let Some(lyric_win) = app.get_webview_window("lyric") {
+        let _ = lyric_win.close();
+    }
+    app.exit(0);
+}
 
 fn push_lyric_to_window(win: &WebviewWindow, payload: &serde_json::Value) -> Result<(), String> {
     let json = serde_json::to_string(payload).map_err(|e| e.to_string())?;
@@ -100,17 +126,86 @@ fn update_desktop_lyric(
     push_lyric_to_window(&win, &payload)
 }
 
+#[tauri::command]
+fn set_desktop_close_behavior(state: State<'_, DesktopCloseState>, behavior: String) {
+    let normalized = match behavior.as_str() {
+        "minimize" | "exit" | "ask" => behavior,
+        _ => "ask".to_string(),
+    };
+    if let Ok(mut guard) = state.0.lock() {
+        *guard = normalized;
+    }
+}
+
+#[tauri::command]
+fn hide_main_window(app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("main") {
+        win.hide().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn exit_desktop_app(app: AppHandle) {
+    quit_desktop_app(&app);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(DesktopLyricState::default())
+        .manage(DesktopCloseState::default())
         .invoke_handler(tauri::generate_handler![
             set_desktop_lyric_visible,
             set_desktop_lyric_locked,
             get_desktop_lyric_state,
-            update_desktop_lyric
+            update_desktop_lyric,
+            set_desktop_close_behavior,
+            hide_main_window,
+            exit_desktop_app
         ])
         .setup(|app| {
+            let show_item = MenuItem::with_id(app, "show", "显示 Sugar Player", true, None::<&str>)?;
+            let toggle_item = MenuItem::with_id(app, "toggle", "播放 / 暂停", true, None::<&str>)?;
+            let next_item = MenuItem::with_id(app, "next", "下一首", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出程序", true, None::<&str>)?;
+            let tray_menu = Menu::with_items(app, &[&show_item, &toggle_item, &next_item, &quit_item])?;
+
+            let mut tray_builder = TrayIconBuilder::new()
+                .tooltip("Sugar Player")
+                .menu(&tray_menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app_handle, event| match event.id().as_ref() {
+                    "show" => show_main_window(app_handle),
+                    "toggle" => {
+                        let _ = app_handle.emit_to("main", "media-key", "toggle");
+                    }
+                    "next" => {
+                        let _ = app_handle.emit_to("main", "media-key", "next");
+                    }
+                    "quit" => quit_desktop_app(app_handle),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| match event {
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    }
+                    | TrayIconEvent::DoubleClick {
+                        button: MouseButton::Left,
+                        ..
+                    } => {
+                        show_main_window(tray.app_handle());
+                    }
+                    _ => {}
+                });
+
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            let _tray = tray_builder.build(app)?;
+
             let play_pause = Shortcut::new(None, Code::MediaPlayPause);
             let next_track = Shortcut::new(None, Code::MediaTrackNext);
             let prev_track = Shortcut::new(None, Code::MediaTrackPrevious);
@@ -144,10 +239,26 @@ pub fn run() {
 
             if let Some(main_win) = app.get_webview_window("main") {
                 let app_handle = app.handle().clone();
+                let main_win_handle = main_win.clone();
                 main_win.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { .. } = event {
-                        if let Some(lyric_win) = app_handle.get_webview_window("lyric") {
-                            let _ = lyric_win.close();
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let behavior = app_handle
+                            .try_state::<DesktopCloseState>()
+                            .and_then(|s| s.0.lock().ok().map(|g| g.clone()))
+                            .unwrap_or_else(|| "ask".to_string());
+
+                        match behavior.as_str() {
+                            "minimize" => {
+                                let _ = main_win_handle.hide();
+                            }
+                            "exit" => {
+                                quit_desktop_app(&app_handle);
+                            }
+                            _ => {
+                                show_main_window(&app_handle);
+                                let _ = app_handle.emit_to("main", "close-requested", ());
+                            }
                         }
                     }
                 });

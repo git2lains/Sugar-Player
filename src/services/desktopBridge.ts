@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import type { DesktopCloseAction } from '@/types/music';
 
 let lyricOpQueue: Promise<void> = Promise.resolve();
 
@@ -43,5 +44,50 @@ export function onDesktopMediaKey(callback: (cmd: string) => void): void {
     if (typeof event.payload === 'string') {
       callback(event.payload);
     }
+  }).catch(() => {});
+}
+
+/** Sync the remembered window close behavior ('ask' | 'minimize' | 'exit') to the Tauri backend. */
+export function setDesktopCloseBehavior(behavior: DesktopCloseAction): void {
+  if (!isTauriDesktop()) return;
+  void invoke<void>('set_desktop_close_behavior', { behavior }).catch(() => {});
+}
+
+/** Hide the main desktop window into the system tray. */
+export function hideMainWindowToTray(): void {
+  if (!isTauriDesktop()) return;
+  void invoke<void>('hide_main_window').catch(() => {});
+}
+
+/** Quit the desktop application cleanly and stop all playback. */
+export function exitDesktopApp(): void {
+  if (!isTauriDesktop()) return;
+  void invoke<void>('exit_desktop_app').catch(() => {});
+}
+
+/** Subscribe to main window close-button requests when behavior is set to 'ask'. */
+export function onDesktopCloseRequested(callback: () => void): () => void {
+  if (!isTauriDesktop()) return () => {};
+  let unlisten: (() => void) | undefined;
+  let disposed = false;
+  void listen('close-requested', () => {
+    callback();
+  })
+    .then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    })
+    .catch(() => {});
+  return () => {
+    disposed = true;
+    unlisten?.();
+  };
+}
+
+/** Subscribe to desktop quit notifications (e.g. from tray Quit) so audio stops immediately. */
+export function onDesktopAppQuitting(callback: () => void): void {
+  if (!isTauriDesktop()) return;
+  void listen('app-quitting', () => {
+    callback();
   }).catch(() => {});
 }

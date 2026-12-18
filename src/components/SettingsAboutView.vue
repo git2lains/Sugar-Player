@@ -304,6 +304,37 @@
       </div>
     </div>
 
+    <!-- Desktop Window Close & Tray Behavior (only shown on Tauri Desktop) -->
+    <div v-if="isDesktopPlatform" class="glass-panel section-card">
+      <h3>{{ t.settings.desktopTitle }}</h3>
+      <div class="setting-row">
+        <span>{{ t.settings.closeActionLabel }}</span>
+        <div class="btn-group btn-group--wrap">
+          <button
+            class="glass-btn"
+            :class="{ 'glass-btn--primary': settings.closeAction === 'ask' }"
+            @click="settings.setCloseAction('ask')"
+          >
+            {{ t.settings.closeActionAsk }}
+          </button>
+          <button
+            class="glass-btn"
+            :class="{ 'glass-btn--primary': settings.closeAction === 'minimize' }"
+            @click="settings.setCloseAction('minimize')"
+          >
+            {{ t.settings.closeActionMinimize }}
+          </button>
+          <button
+            class="glass-btn"
+            :class="{ 'glass-btn--primary': settings.closeAction === 'exit' }"
+            @click="settings.setCloseAction('exit')"
+          >
+            {{ t.settings.closeActionExit }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- iOS Opus & FFmpeg Engine (only shown on iOS) -->
     <div v-if="isIosPlatform" class="glass-panel section-card">
       <h3>{{ t.settings.compatTitle }}</h3>
@@ -382,6 +413,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { clearOnlineCaches } from '@/services/storage';
 import { downloadAndCacheFfmpeg } from '@/services/ffmpegOpusService';
+import { isTauriDesktop } from '@/services/desktopBridge';
 import {
   checkPlatformPermissions,
   getLastDirectoryHandle,
@@ -406,6 +438,7 @@ const downloadingFfmpeg = ref(false);
 const progress = ref(0);
 const isAndroidPlatform = computed(() => Capacitor.getPlatform() === 'android');
 const isIosPlatform = computed(() => Capacitor.getPlatform() === 'ios');
+const isDesktopPlatform = computed(() => isTauriDesktop());
 const overlayGranted = ref(true);
 const storageGranted = ref(true);
 const scanningFolders = ref(false);

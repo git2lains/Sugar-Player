@@ -136,6 +136,8 @@ export interface ScanFolderItem {
   enabled: boolean;
 }
 
+export type DesktopCloseAction = 'ask' | 'minimize' | 'exit';
+
 export interface AppSettings {
   theme: ThemeMode;
   language: LanguageCode;
@@ -145,4 +147,5 @@ export interface AppSettings {
   neteaseApiBase: string;
   simulateIosOpusCheck: boolean;
   ffmpegCached: boolean;
+  closeAction?: DesktopCloseAction;
 }

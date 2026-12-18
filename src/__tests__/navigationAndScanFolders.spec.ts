@@ -108,4 +108,25 @@ describe('Back navigation & scan folder management', () => {
     await player.translateCurrentLyrics();
     expect(player.showLyricTranslation).toBe(true);
   });
+
+  it('persists desktop close behavior choices (ask, minimize, exit)', async () => {
+    const settings = useSettingsStore();
+    expect(settings.closeAction).toBe('ask');
+
+    settings.setCloseAction('minimize');
+    await settings.persist();
+    expect(settings.closeAction).toBe('minimize');
+
+    setActivePinia(createPinia());
+    const reloaded = useSettingsStore();
+    await reloaded.init();
+    expect(reloaded.closeAction).toBe('minimize');
+
+    reloaded.setCloseAction('exit');
+    await reloaded.persist();
+    setActivePinia(createPinia());
+    const reloadedExit = useSettingsStore();
+    await reloadedExit.init();
+    expect(reloadedExit.closeAction).toBe('exit');
+  });
 });

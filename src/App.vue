@@ -37,6 +37,7 @@
   <PlayQueueDrawer />
   <DesktopLyricsOverlay />
   <OpusFfmpegModal />
+  <CloseConfirmModal />
 
   <transition name="toast">
     <div v-if="player.toastMessage" class="sugar-toast glass-panel-elevated">
@@ -66,6 +67,7 @@ import NowPlayingDrawer from '@/components/NowPlayingDrawer.vue';
 import PlayQueueDrawer from '@/components/PlayQueueDrawer.vue';
 import DesktopLyricsOverlay from '@/components/DesktopLyricsOverlay.vue';
 import OpusFfmpegModal from '@/components/OpusFfmpegModal.vue';
+import CloseConfirmModal from '@/components/CloseConfirmModal.vue';
 
 const player = usePlayerStore();
 const settings = useSettingsStore();

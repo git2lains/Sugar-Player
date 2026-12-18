@@ -4,7 +4,7 @@ import { EqualizerAudioEngine } from './equalizerEngine';
 import { getSessionAudioFile } from './storage';
 import { isFfmpegCoreCached, shouldPromptIosOpusFfmpeg, transcodeOpusToWavBlob } from './ffmpegOpusService';
 import SugarNativeAudio from '@/native/sugarNativeAudio';
-import { onDesktopMediaKey, updateDesktopLyric } from './desktopBridge';
+import { onDesktopAppQuitting, onDesktopMediaKey, updateDesktopLyric } from './desktopBridge';
 
 export interface AudioEngineCallbacks {
   onTimeUpdate: (currentTime: number, duration: number) => void;
@@ -317,13 +317,17 @@ class SugarAudioEngine {
       }
     }).catch(() => {});
 
-    // Tauri global media key bridge
+    // Tauri global media key & quit bridge
     onDesktopMediaKey((cmd) => {
       if (cmd === 'toggle') {
         if (this.audio?.paused) void this.play();
         else this.pause();
       } else if (cmd === 'next') this.callbacks?.onNext();
       else if (cmd === 'previous') this.callbacks?.onPrev();
+    });
+
+    onDesktopAppQuitting(() => {
+      this.pause();
     });
   }
 

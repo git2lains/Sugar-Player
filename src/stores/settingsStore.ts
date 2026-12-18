@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import type {
   AppSettings,
+  DesktopCloseAction,
   DesktopLyricConfig,
   LanguageCode,
   ScanFolderItem,
@@ -11,7 +12,11 @@ import { setAppLanguage } from '@/i18n';
 import { loadSettingsFromCache, saveSettingsToCache } from '@/services/storage';
 import { isFfmpegCoreCached } from '@/services/ffmpegOpusService';
 import { audioEngine } from '@/services/audioEngine';
-import { setDesktopLyricLocked, setDesktopLyricVisible } from '@/services/desktopBridge';
+import {
+  setDesktopCloseBehavior,
+  setDesktopLyricLocked,
+  setDesktopLyricVisible
+} from '@/services/desktopBridge';
 
 const DEFAULT_DESKTOP_LYRIC: DesktopLyricConfig = {
   enabled: false,
@@ -44,7 +49,8 @@ export const useSettingsStore = defineStore('settings', {
     scanFolders: [],
     neteaseApiBase: '/api/netease',
     simulateIosOpusCheck: false,
-    ffmpegCached: false
+    ffmpegCached: false,
+    closeAction: 'ask' as DesktopCloseAction
   }),
   actions: {
     async init(): Promise<void> {
@@ -60,10 +66,12 @@ export const useSettingsStore = defineStore('settings', {
         this.scanFolders = Array.isArray(saved.scanFolders) ? saved.scanFolders : [];
         this.neteaseApiBase = saved.neteaseApiBase || '/api/netease';
         this.simulateIosOpusCheck = Boolean(saved.simulateIosOpusCheck);
+        this.closeAction = saved.closeAction ?? 'ask';
       }
       this.ffmpegCached = await isFfmpegCoreCached().catch(() => false);
       this.applyTheme();
       setAppLanguage(this.language);
+      setDesktopCloseBehavior(this.closeAction ?? 'ask');
       if (this.desktopLyric.enabled) {
         setDesktopLyricVisible(true);
         setDesktopLyricLocked(this.desktopLyric.locked);
@@ -176,6 +184,11 @@ export const useSettingsStore = defineStore('settings', {
       this.ffmpegCached = val;
       void this.persist();
     },
+    setCloseAction(action: DesktopCloseAction): void {
+      this.closeAction = action;
+      setDesktopCloseBehavior(action);
+      void this.persist();
+    },
     async persist(): Promise<void> {
       await saveSettingsToCache({
         theme: this.theme,
@@ -185,7 +198,8 @@ export const useSettingsStore = defineStore('settings', {
         scanFolders: this.scanFolders.map((f) => ({ ...f })),
         neteaseApiBase: this.neteaseApiBase,
         simulateIosOpusCheck: this.simulateIosOpusCheck,
-        ffmpegCached: this.ffmpegCached
+        ffmpegCached: this.ffmpegCached,
+        closeAction: this.closeAction
       });
     }
   }
