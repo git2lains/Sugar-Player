@@ -2,7 +2,7 @@
 name = "sugar-player"
 version = "1.0.0"
 description = "Cross-platform glassmorphic lossless music player"
-authors = ["Sugar Player"]
+authors = ["lains <send2lains@foxmail.com>"]
 edition = "2021"
 
 [lib]

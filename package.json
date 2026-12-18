@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": false,
   "description": "Cross-platform glassmorphic lossless music player (Vue 3 + TypeScript + Capacitor + Tauri + Cloudflare Pages) with 24-band EQ, 5-tier lyrics/covers, iOS Opus FFmpeg driver.",
+  "author": "lains <send2lains@foxmail.com>",
   "license": "GPL-3.0",
   "scripts": {
     "dev": "vite",
